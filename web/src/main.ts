@@ -1,14 +1,24 @@
 import "./style.css";
 
-import { loadDays, loadRoute, loadStats } from "./data";
+import { loadDays, loadProfile, loadRoute, loadStats } from "./data";
 import { addRoute, createMap, highlightDay, routeBounds } from "./map";
+import { ElevationProfile } from "./profile";
 import { Story } from "./story";
 
 async function main() {
   const devView = location.hash.startsWith("#map=");
-  const [map, route, days, stats] = await Promise.all([createMap("map"), loadRoute(), loadDays(), loadStats()]);
+  const [map, route, days, stats, profile] = await Promise.all([
+    createMap("map"),
+    loadRoute(),
+    loadDays(),
+    loadStats(),
+    loadProfile(),
+  ]);
   const layers = addRoute(map, route, days);
-  new Story(map, layers, days, stats, routeBounds(route), (day) => highlightDay(map, day), { keepCamera: devView });
+  const elevation = new ElevationProfile(document.getElementById("profile")!, profile, days, map);
+  new Story(map, [...layers, elevation], days, stats, routeBounds(route), (day) => highlightDay(map, day), {
+    keepCamera: devView,
+  });
 }
 
 main().catch((err) => {

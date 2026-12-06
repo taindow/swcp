@@ -6,7 +6,7 @@
 import type { LngLatBoundsLike, Map, PaddingOptions } from "maplibre-gl";
 
 import type { DayRecord, Stats } from "./data";
-import { feet, miles, UNIT } from "./units";
+import { feet, kmToMiles, miles, mToFeet, UNIT } from "./units";
 
 export interface StoryRoute {
   setStory(reveal: number, active: number): void;
@@ -152,18 +152,48 @@ export class Story {
       <h2>Minehead. I made it!!</h2>
       <p>${miles(s.strava_distance_km)} ${UNIT.distanceLong} and ${feet(s.strava_ascent_m)} ${UNIT.elevationLong} of climbing
       over ${s.walking_days} walking days, from South Haven Point to the sculpture on Minehead seafront.</p>
-      <ul class="facts">
-        <li><span>Longest day</span> Day ${s.longest_day.day}, ${miles(s.longest_day.km)} ${UNIT.distance}</li>
-        <li><span>Hilliest day</span> Day ${s.hilliest_day.day}, ${feet(s.hilliest_day.ascent_m)} ${UNIT.elevation}</li>
-        <li><span>Everest</span> ${(s.strava_ascent_m / 8849).toFixed(1)}× its height, climbed</li>
-      </ul>
+      <h3>By the numbers</h3>
+      <dl class="facts">
+        <div><dt>Everest</dt><dd>${(s.strava_ascent_m / 8849).toFixed(1)}×</dd><p>its height, climbed</p></div>
+        <div><dt>On the move</dt><dd>${Math.round(s.strava_moving_s / 3600)} h</dd><p>${duration(s.strava_moving_s / s.walking_days)} a day</p></div>
+        <div><dt>Average day</dt><dd>${miles(s.strava_distance_km / s.walking_days)} ${UNIT.distance}</dd><p>${feet(s.strava_ascent_m / s.walking_days)} ${UNIT.elevation} up</p></div>
+        <div><dt>Longest day</dt><dd>${miles(s.longest_day.km)} ${UNIT.distance}</dd><p>Day ${s.longest_day.day}</p></div>
+        <div><dt>Hilliest day</dt><dd>${feet(s.hilliest_day.ascent_m)} ${UNIT.elevation}</dd><p>Day ${s.hilliest_day.day}</p></div>
+        <div><dt>Highest point</dt><dd>~${feet(s.highest.ele_m)} ${UNIT.elevation}</dd><p>Day ${s.highest.day}</p></div>
+      </dl>
+      ${this.dayBars("Miles each day", (d) => kmToMiles(d.strava.distance_km), (v) => `${v.toFixed(1)} ${UNIT.distance}`)}
+      ${this.dayBars("Feet climbed each day", (d) => mToFeet(d.strava.ascent_m), (v) => `${Math.round(v).toLocaleString("en-GB")} ${UNIT.elevation}`)}
       <button type="button" class="link restart">Back to the start ↑</button>`;
     finale.querySelector(".restart")!.addEventListener("click", () => this.goTo("start", true));
+    finale.addEventListener("click", (e) => {
+      const bar = (e.target as Element).closest<SVGElement>("[data-day]");
+      if (bar) this.goTo(`day-${bar.dataset.day}`, true);
+    });
     this.add({ kind: "finale", id: "finish", el: finale });
 
     const spacer = document.createElement("div");
     spacer.className = "story-end-spacer";
     this.scroller.append(spacer);
+  }
+
+  /** Small multiple: one bar per walking day; click a bar to go to that day. */
+  private dayBars(label: string, value: (d: DayRecord) => number, fmt: (v: number) => string) {
+    const vals = this.days.map(value);
+    const max = Math.max(...vals);
+    const n = this.days.length;
+    const W = 100 / n;
+    const bars = this.days
+      .map((d, i) => {
+        const h = (vals[i] / max) * 100;
+        return `<rect data-day="${d.day}" x="${(i * W + W * 0.12).toFixed(3)}" y="${(100 - h).toFixed(2)}" width="${(W * 0.76).toFixed(3)}" height="${h.toFixed(2)}"><title>Day ${d.day}: ${fmt(vals[i])}</title></rect>`;
+      })
+      .join("");
+    const peak = vals.indexOf(max);
+    return `<figure class="bars">
+      <figcaption><span>${label}</span><span>max ${fmt(max)} (Day ${this.days[peak].day})</span></figcaption>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="${label}">${bars}</svg>
+      <div class="bars-axis"><span>Day 1</span><span>Day ${this.days[n - 1].day}</span></div>
+    </figure>`;
   }
 
   private dayEl(d: DayRecord) {
@@ -340,10 +370,13 @@ export class Story {
   // ------------------------------------------------------------------ camera
 
   private padding(): PaddingOptions {
+    // Keep the route clear of the elevation card too (it sits above the sheet on phones).
+    const card = document.getElementById("profile");
+    const cardTop = card && !card.hidden ? card.getBoundingClientRect().top : window.innerHeight;
     if (MOBILE.matches) {
-      return { top: 70, right: 50, left: 30, bottom: this.root.getBoundingClientRect().height + 20 };
+      return { top: 70, right: 50, left: 30, bottom: window.innerHeight - cardTop + 16 };
     }
-    return { top: 60, right: 70, bottom: 50, left: this.root.getBoundingClientRect().right + 40 };
+    return { top: 60, right: 70, bottom: window.innerHeight - cardTop + 24, left: this.root.getBoundingClientRect().right + 40 };
   }
 
   private frame(s: Section, animate: boolean) {

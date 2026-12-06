@@ -121,11 +121,11 @@ TODO, carried forward:
 - [x] Check: every day and rest day jumped to via the strip with no errors; desktop and phone screenshots.
 - [ ] Owner review: check and correct the drafted place names in `content/days.yaml` (some are hamlets or parishes), then `uv run swcp tracks`.
 
-### Phase 5: Elevation profile and stats
-- [ ] A lightweight custom SVG/canvas profile (no heavy chart lib) for the whole walk with day bands. Zoomed to the active day in story mode.
-- [ ] Hovering the profile moves a marker along the route on the map (and the reverse).
-- [ ] Stats overview: total km and ascent, days, per-day small multiples or bars, "equivalent to climbing Everest ×4.2" style fun facts.
-- [ ] Check: hover sync works; numbers sanity-checked.
+### Phase 5: Elevation profile and stats ✅ (awaiting review)
+- [x] Canvas elevation card (`web/src/profile.ts`, no chart library) at the bottom of the map: whole walk with day bands and the walked part highlighted; tweens to the active day (x in miles from the day's start, y in feet). Driven by the same `setStory` hook as the route, so it follows scrolling, Play and the draw-in.
+- [x] Hover (or touch-drag) the profile → marker on the map; hover the route on the map → cursor on the profile.
+- [x] Finale "By the numbers": Everests (4.2×), hours on the move, average day, longest/hilliest day, highest point; clickable per-day bars for miles and feet.
+- [x] Check: hover sync both ways; numbers checked against stats.json (36,798 m / 8,849 m = 4.2; 875,472 s ≈ 243 h; 1,132 km / 47 ≈ 15.0 mi a day). The profile's highest point (~988 ft) is barometric, so a little under the OS figure for Great Hangman (318 m).
 
 ### Phase 6: Photos (once photos are in `data/photos/`)
 - Source: Google Photos album download `data/raw/photos/South West Coast Path 2026-1-001.zip`. It holds 416 JPGs and 23 MP4s, all original resolution from a Samsung S20 (SM-G981B). Read straight from the zip.
