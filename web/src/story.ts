@@ -104,7 +104,15 @@ export class Story {
     }
     this.map.getCanvas().addEventListener("pointerdown", () => this.stop());
     window.addEventListener("hashchange", () => this.jumpToHash(true));
-    window.addEventListener("resize", () => this.active && this.frame(this.active, false));
+    // Re-frame on real resizes; a phone's address bar showing/hiding only nudges the height.
+    let lastW = window.innerWidth;
+    let lastH = window.innerHeight;
+    window.addEventListener("resize", () => {
+      const big = window.innerWidth !== lastW || Math.abs(window.innerHeight - lastH) > 150;
+      lastW = window.innerWidth;
+      lastH = window.innerHeight;
+      if (big && this.active) this.frame(this.active, false);
+    });
     this.root.hidden = false;
 
     this.setupClicks();
@@ -366,7 +374,13 @@ export class Story {
       const t = this.sections.find((x) => x.id === b.dataset.target);
       b.classList.toggle("is-done", !!t && this.sections.indexOf(t) < this.sections.indexOf(s));
     }
-    this.timeline.querySelector(".is-active")?.scrollIntoView({ block: "nearest", inline: "center" });
+    // Centre the active tick by scrolling the timeline only (scrollIntoView can also scroll the
+    // page and the panel, which on phones jolts the sheet and the address bar).
+    const tick = this.timeline.querySelector<HTMLElement>(".is-active");
+    if (tick) {
+      const left = tick.offsetLeft - this.timeline.offsetLeft - (this.timeline.clientWidth - tick.offsetWidth) / 2;
+      this.timeline.scrollTo({ left, behavior: REDUCED_MOTION.matches ? "auto" : "smooth" });
+    }
 
     if (!this.suppressCamera) {
       const hash = s.kind === "intro" ? " " : `#${s.id}`;
@@ -496,18 +510,39 @@ export class Story {
    */
   private setupSheet() {
     const root = this.root;
-    const grab = [root.querySelector<HTMLElement>(".sheet-handle")!, root.querySelector<HTMLElement>(".story-bar")!];
-    const snaps = () => [0.24, 0.48, 0.86].map((f) => f * window.innerHeight);
-    // On the root so the map controls can sit above the sheet too.
-    const setH = (h: number) => document.documentElement.style.setProperty("--sheet-h", `${Math.round(h)}px`);
-    let drag: { id: number; y0: number; h0: number; hi: number; h: number; moved: boolean; trail: [number, number][] } | null = null;
+    const handle = root.querySelector<HTMLElement>(".sheet-handle")!;
+    const bar = root.querySelector<HTMLElement>(".story-bar")!;
+    const FRACTIONS = [0.24, 0.48, 0.86];
+    // Sizes in px from the *largest* viewport height seen, so the address bar showing or
+    // hiding doesn't resize the sheet.
+    let vh = window.innerHeight;
+    const snaps = () => FRACTIONS.map((f) => Math.round(f * vh));
+    let snap = 1;
+    const apply = () => {
+      const h = snaps()[snap];
+      // On the root so the map controls can sit above the sheet too.
+      document.documentElement.style.setProperty("--sheet-h", `${h}px`);
+      document.documentElement.classList.toggle("sheet-tall", snap === 2);
+    };
+    apply();
+    window.addEventListener("resize", () => {
+      // Grow with the viewport; only shrink for a real resize (rotation, window size).
+      if (window.innerHeight > vh || window.innerHeight < vh - 150) {
+        vh = window.innerHeight;
+        apply();
+      }
+    });
+
+    let drag: { id: number; el: HTMLElement; y0: number; h0: number; hi: number; h: number; moved: boolean; trail: [number, number][] } | null = null;
 
     const onDown = (e: PointerEvent) => {
       if (!MOBILE.matches || drag || (e.target as HTMLElement).closest("button, a")) return;
-      const h0 = root.getBoundingClientRect().height;
+      const el = e.currentTarget as HTMLElement;
+      const h0 = snaps()[snap];
       const hi = snaps()[2];
-      drag = { id: e.pointerId, y0: e.clientY, h0, hi, h: h0, moved: false, trail: [[e.timeStamp, e.clientY]] };
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, el, y0: e.clientY, h0, hi, h: h0, moved: false, trail: [[e.timeStamp, e.clientY]] };
+      el.setPointerCapture(e.pointerId);
+      root.classList.remove("is-settling");
       root.classList.add("is-dragging");
       // Full height once, then slide it down so its top edge stays under the finger.
       root.style.height = `${hi}px`;
@@ -517,48 +552,66 @@ export class Story {
       if (!drag || e.pointerId !== drag.id) return;
       const [lo] = snaps();
       drag.h = Math.min(drag.hi, Math.max(lo, drag.h0 + drag.y0 - e.clientY));
-      drag.moved ||= Math.abs(e.clientY - drag.y0) > 6;
+      drag.moved ||= Math.abs(e.clientY - drag.y0) > 8;
       drag.trail.push([e.timeStamp, e.clientY]);
       if (drag.trail.length > 5) drag.trail.shift();
-      root.style.transform = `translateY(${drag.hi - drag.h}px)`;
+      if (drag.moved) root.style.transform = `translateY(${drag.hi - drag.h}px)`;
     };
     const onEnd = (e: PointerEvent) => {
       if (!drag || e.pointerId !== drag.id) return;
       const d = drag;
       drag = null;
       const s = snaps();
-      let target: number;
-      if (!d.moved) {
-        // A tap cycles through the sizes.
-        target = s[(s.findIndex((x) => Math.abs(x - d.h0) < 30) + 1) % s.length];
+      const before = snap;
+      if (e.type === "pointercancel") {
+        // The browser took the gesture (e.g. a sideways swipe on the day strip): stay put.
+      } else if (!d.moved) {
+        // A tap on the handle cycles through the sizes; a tap elsewhere on the bar does nothing.
+        if (d.el === handle) snap = (snap + 1) % s.length;
       } else {
         const [t0, y0] = d.trail[0];
         const v = (y0 - e.clientY) / Math.max(1, e.timeStamp - t0); // px/ms, + = up
-        if (Math.abs(v) > 0.45) target = v > 0 ? (s.find((x) => x > d.h + 10) ?? s[2]) : ([...s].reverse().find((x) => x < d.h - 10) ?? s[0]);
-        else target = s.reduce((a, b) => (Math.abs(b - d.h) < Math.abs(a - d.h) ? b : a));
+        if (Math.abs(v) > 0.45) {
+          const next = v > 0 ? s.findIndex((x) => x > d.h + 10) : s.reduce((last, x, i) => (x < d.h - 10 ? i : last), -1);
+          snap = next >= 0 ? next : v > 0 ? 2 : 0;
+        } else {
+          snap = s.reduce((best, x, i) => (Math.abs(x - d.h) < Math.abs(s[best] - d.h) ? i : best), 0);
+        }
       }
-      // Slide to the chosen size, then commit it as the real height.
+      const target = s[snap];
+      const shown = d.moved ? d.h : d.h0;
+      // Slide to the chosen size, then commit it as the real height (no height animation:
+      // the slide already did the moving).
       root.classList.remove("is-dragging");
-      root.classList.add("is-settling");
-      root.style.transform = `translateY(${d.hi - target}px)`;
       const commit = () => {
         root.classList.remove("is-settling");
         root.style.height = "";
         root.style.transform = "";
-        setH(target);
-        // At full height there's no room left for the map controls.
-        document.documentElement.classList.toggle("sheet-tall", target > window.innerHeight * 0.6);
-        if (this.active) this.frame(this.active, true);
+        apply();
+        if (snap !== before && this.active) this.frame(this.active, true);
       };
-      if (REDUCED_MOTION.matches || Math.abs(target - d.h) < 1) commit();
-      else root.addEventListener("transitionend", commit, { once: true });
+      if (REDUCED_MOTION.matches || Math.abs(target - shown) < 1) return commit();
+      root.classList.add("is-settling");
+      // Next frame, so the transition starts from where the finger left it.
+      requestAnimationFrame(() => {
+        root.style.transform = `translateY(${d.hi - target}px)`;
+        let done = false;
+        const once = () => {
+          if (done) return;
+          done = true;
+          commit();
+        };
+        root.addEventListener("transitionend", once, { once: true });
+        setTimeout(once, 400); // in case transitionend never fires
+      });
     };
-    for (const el of grab) {
+    for (const el of [handle, bar]) {
       el.addEventListener("pointerdown", onDown);
       el.addEventListener("pointermove", onMove);
       el.addEventListener("pointerup", onEnd);
       el.addEventListener("pointercancel", onEnd);
     }
   }
+
 
 }
