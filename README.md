@@ -34,3 +34,23 @@ npm install
 npm run dev      # http://localhost:5173
 npm run build    # typecheck + production build → web/dist
 ```
+
+## Deploy (GitHub Pages)
+
+`.github/workflows/pages.yml` builds `web/` and publishes it on every push to `main`. The
+generated data and photos are committed, so the build needs only Node.
+
+One-time setup (done by the owner; agents never push):
+
+1. Create an empty repo on GitHub, e.g. `swcp`.
+2. `git remote add origin git@github.com:<you>/swcp.git && git push -u origin main`
+3. On GitHub: Settings → Pages → Build and deployment → Source: **GitHub Actions**.
+   If the first run failed because Pages wasn't on yet, re-run it from the Actions tab.
+
+The site appears at `https://<you>.github.io/swcp/` (the base path follows the repo name).
+To test a Pages-style build locally:
+
+```sh
+cd web && VITE_BASE=/swcp/ npm run build && VITE_BASE=/swcp/ npx vite preview
+# then open http://localhost:4173/swcp/
+```

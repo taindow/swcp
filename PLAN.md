@@ -149,10 +149,11 @@ Decision: no elevation chart. A floating card took too much map, and inside the 
 - [x] Favicon (route squiggle), apple-touch-icon, meta description, theme colour, Open Graph/Twitter card with `og.jpg` (route on satellite with the title). **Phase 8:** `og:image` must become an absolute URL once the Pages address is known.
 
 ### Phase 8: Deploy (prepared locally; **the owner pushes manually**, see CLAUDE.md)
-- [ ] Prepare locally: a `pages.yml` workflow that builds `web/` and deploys `dist/` (generated data is committed, so CI needs no Python or raw data).
-- [ ] Set Vite `base` for the repo path (`/swcp/`), or set up a custom domain later.
-- [ ] Hand over: the owner creates the repo, pushes and enables Pages. **Agents never push.**
-- [ ] Check: the live site works on desktop and phone.
+- [x] `.github/workflows/pages.yml`: on push to main (or by hand), `npm ci && npm run build` in `web/`, then deploys `web/dist` with the official Pages actions. Generated data and photos are committed, so CI needs no Python or raw data.
+- [x] Base path and site URL worked out in CI from the repo name (`/<repo>/`, `https://<owner>.github.io/<repo>/`; a `<owner>.github.io` repo is served at `/`). `vite.config.ts` fills `%SITE_URL%` in index.html for the absolute `og:url`/`og:image`.
+- [x] Checked locally: a `/swcp/` build served by `vite preview` loads data, photos, worker and pins on desktop and phone. Repo is ~99 MB, largest file 1 MB.
+- [ ] Hand over: the owner creates the repo, pushes and sets Settings → Pages → Source to "GitHub Actions". **Agents never push.**
+- [ ] Check: the live site works on desktop and phone, and a shared link shows the preview card.
 
 ---
 
