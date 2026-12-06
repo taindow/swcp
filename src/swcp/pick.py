@@ -56,6 +56,7 @@ PAGE = r"""<!doctype html>
   <div class="bar"><span id="progress"></span></div>
   <button id="prev" title="Previous group (←)">←</button>
   <button id="next" title="Next group (→)">→</button>
+  <button id="none" title="Hide every photo in this group (N or 0)">Keep none</button>
   <button id="all" title="Keep every photo in this group (A)">Keep all</button>
   <button id="several" class="primary" title="Keep the selected photos (Enter)" disabled>Keep selected</button>
 </header>
@@ -81,6 +82,7 @@ function render() {
   if (i >= groups.length) {
     $("#where").textContent = `${reviewed} of ${groups.length} groups reviewed`;
     $("#all").disabled = true;
+    $("#none").disabled = true;
     $("#main").innerHTML = `<div class="done"><h2>All done 🎉</h2>
       <p>Your choices are saved in <code>content/photos.yaml</code>. You can close this tab and stop the server (Ctrl+C),
       then run <code>uv run swcp photos</code> to publish them.</p>
@@ -88,15 +90,16 @@ function render() {
     return;
   }
   $("#all").disabled = false;
+  $("#none").disabled = false;
   const g = groups[i];
-  $("#where").textContent = `Group ${i + 1} of ${groups.length} · Day ${g.day} · ${g.when} · ${g.photos.length} photos${g.reviewed ? " · reviewed" : ""}`;
+  $("#where").textContent = `${g.round === 2 ? "Round 2 · " : ""}Group ${i + 1} of ${groups.length} · Day ${g.day} · ${g.when} · ${g.photos.length} photos${g.reviewed ? " · reviewed" : ""}`;
   $("#main").innerHTML = `<div class="grid">${g.photos.map((p, k) => `
       <figure data-id="${p.id}" class="${g.reviewed ? (p.hidden ? "hidden" : "kept") : ""}">
         <img src="/thumb/${p.id}.webp" alt="">
         <span class="n">${k + 1}</span><span class="t">${p.time}</span>
       </figure>`).join("")}</div>
     <p class="help">Click the photo to keep (or press its number). Hold <kbd>⌘</kbd>/<kbd>Ctrl</kbd>/<kbd>Shift</kbd> and click
-    to keep several, then <kbd>Enter</kbd>. <kbd>A</kbd> keeps all. <kbd>←</kbd> <kbd>→</kbd> move between groups.</p>`;
+    to keep several, then <kbd>Enter</kbd>. <kbd>A</kbd> keeps all, <kbd>N</kbd> or <kbd>0</kbd> keeps none. <kbd>←</kbd> <kbd>→</kbd> move between groups.</p>`;
 }
 
 async function choose(keep) {
@@ -119,6 +122,7 @@ $("#main").addEventListener("click", (e) => {
   } else choose([f.dataset.id]);
 });
 $("#all").onclick = () => choose(groups[i].photos.map((p) => p.id));
+$("#none").onclick = () => choose([]);
 $("#several").onclick = () => sel.size && choose([...sel]);
 $("#prev").onclick = () => { if (i > 0) { i--; render(); } };
 $("#next").onclick = () => { if (i < groups.length) { i++; render(); } };
@@ -127,6 +131,7 @@ addEventListener("keydown", (e) => {
     const n = parseInt(e.key, 10);
     if (n >= 1 && n <= groups[i].photos.length) return choose([groups[i].photos[n - 1].id]);
     if (e.key === "a" || e.key === "A") return $("#all").click();
+    if (e.key === "n" || e.key === "N" || e.key === "0") return $("#none").click();
     if (e.key === "Enter") return $("#several").click();
   }
   if (e.key === "ArrowLeft") $("#prev").click();
@@ -140,22 +145,23 @@ load();
 def _groups() -> list[dict]:
     choices = ph.load_choices()
     hidden, reviewed = set(choices["hide"]), set(choices["reviewed"])
-    groups: dict[str, list[ph.Photo]] = {}
-    for p in ph.load_meta():
-        if p.group:
-            groups.setdefault(p.group, []).append(p)
+    photos = {p.id: p for p in ph.load_meta()}
     out = []
-    for gid, ps in groups.items():
+    for gid, ids in ph.all_groups(list(photos.values()), choices).items():
+        ps = [photos[i] for i in ids if i in photos]
+        if len(ps) < 2:
+            continue
         out.append(
             {
                 "id": gid,
+                "round": 2 if gid.startswith("r2-") else 1,
                 "day": ps[0].day,
                 "when": ps[0].local[5:16].replace("T", " "),
                 "reviewed": gid in reviewed,
                 "photos": [{"id": p.id, "time": p.local[11:19], "hidden": p.id in hidden} for p in ps],
             }
         )
-    return sorted(out, key=lambda g: g["id"])
+    return sorted(out, key=lambda g: (g["round"], g["id"].removeprefix("r2-")))
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -186,9 +192,9 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path != "/api/choose":
             return self._send(b"not found", "text/plain", 404)
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        members = {p.id for p in ph.load_meta() if p.group == data["group"]}
-        keep = set(data["keep"]) & members
         c = ph.load_choices()
+        members = set(ph.all_groups(ph.load_meta(), c).get(data["group"], []))
+        keep = set(data["keep"]) & members
         c["hide"] = sorted((set(c["hide"]) - members) | (members - keep))
         c["reviewed"] = sorted(set(c["reviewed"]) | {data["group"]})
         ph.save_choices(c)
@@ -199,6 +205,13 @@ def serve() -> None:
     if not ph.META.exists():
         print("Scanning photos first …")
         ph.report(ph.scan())
+    c = ph.load_choices()
+    round1 = {p.group for p in ph.load_meta() if p.group}
+    if not c["groups2"] and round1 <= set(c["reviewed"]):
+        # Round 1 done: work out the looser round-2 groups once and keep them.
+        c["groups2"] = ph.round2_groups(ph.load_meta(), set(c["hide"]))
+        ph.save_choices(c)
+        print(f"Round 2: {len(c['groups2'])} groups of photos taken close together")
     url = f"http://127.0.0.1:{PORT}/"
     server = ThreadingHTTPServer(("127.0.0.1", PORT), _Handler)
     print(f"Pick photos at {url}  (Ctrl+C to stop; choices save as you go)")

@@ -38,6 +38,15 @@ GROUP_ALWAYS_S = 45
 GROUP_MAX_S = 300
 GROUP_HASH = 20
 
+# Round 2 (looser, over the photos kept after round 1): same day and taken close together
+# on the ground (each step within ROUND2_STEP_M, the whole group within ROUND2_SPAN_M of its
+# first photo, up to 2 h apart), or looking alike within ROUND2_ALIKE_S and 1.5 km.
+# Unplaced photos chain by time (15 min) or likeness.
+ROUND2_STEP_M = 400
+ROUND2_SPAN_M = 600
+ROUND2_HASH = 26
+ROUND2_ALIKE_S = 2700
+
 EXIF_IFD, GPS_IFD = 0x8769, 0x8825
 DATETIME_ORIGINAL, OFFSET_TIME_ORIGINAL = 36867, 36881
 
@@ -47,6 +56,7 @@ PHOTOS_HEADER = """\
 #   reviewed: groups of similar photos you've been through (keyed by the group's first photo)
 #   place:    id: [lon, lat] to set a photo's location by hand
 #   captions: id: "caption" shown with the photo
+#   groups2:  round-2 groups (looser: photos close together), worked out once and kept here
 """
 
 
@@ -225,6 +235,50 @@ def _group(photos: list[Photo]) -> None:
     close()
 
 
+def round2_groups(photos: list[Photo], hidden: set[str]) -> dict[str, list[str]]:
+    """Looser groups over the visible photos: {"r2-<first id>": [ids]}."""
+    from .geo import haversine
+
+    def metres(a: Photo, b: Photo) -> float:
+        return float(haversine(a.lonlat[1], a.lonlat[0], b.lonlat[1], b.lonlat[0]))
+
+    out: dict[str, list[str]] = {}
+    current: list[Photo] = []
+
+    def close() -> None:
+        if len(current) > 1:
+            out[f"r2-{current[0].id}"] = [p.id for p in current]
+
+    for p in (p for p in photos if p.id not in hidden):
+        same = False
+        if current:
+            prev, first = current[-1], current[0]
+            dt = p.time - prev.time
+            if p.day == prev.day:
+                alike = dt <= ROUND2_ALIKE_S and hamming(p.dhash, prev.dhash) <= ROUND2_HASH
+                if p.lonlat and prev.lonlat:
+                    d = metres(p, prev)
+                    near = d <= ROUND2_STEP_M and dt <= 7200 and (not first.lonlat or metres(p, first) <= ROUND2_SPAN_M)
+                    same = near or (alike and d <= 1500)
+                else:
+                    same = dt <= 900 or alike
+        if not same:
+            close()
+            current = []
+        current.append(p)
+    close()
+    return out
+
+
+def all_groups(photos: list[Photo], choices: dict) -> dict[str, list[str]]:
+    """Round-1 groups (from scan) then round-2 groups (from photos.yaml), in pick order."""
+    groups: dict[str, list[str]] = {}
+    for p in photos:
+        if p.group:
+            groups.setdefault(p.group, []).append(p.id)
+    return groups | choices["groups2"]
+
+
 # ---------------------------------------------------------------- choices file
 
 
@@ -236,6 +290,7 @@ def load_choices() -> dict:
         "reviewed": list(data.get("reviewed") or []),
         "place": dict(data.get("place") or {}),
         "captions": dict(data.get("captions") or {}),
+        "groups2": dict(data.get("groups2") or {}),
     }
 
 
@@ -246,6 +301,8 @@ def save_choices(c: dict) -> None:
         "place": c["place"],
         "captions": c["captions"],
     }
+    if c.get("groups2"):
+        out["groups2"] = c["groups2"]
     body = yaml.safe_dump(out, sort_keys=False, allow_unicode=True, default_flow_style=None, width=100)
     PHOTOS_YAML.write_text(PHOTOS_HEADER + body, encoding="utf-8")
 
@@ -300,7 +357,7 @@ def build_photos() -> None:
     choices = load_choices()
     hidden = set(choices["hide"])
     visible = [p for p in photos if p.id not in hidden]
-    pending = len({p.group for p in photos if p.group and p.group not in set(choices["reviewed"])})
+    pending = len(set(all_groups(photos, choices)) - set(choices["reviewed"]))
     if pending:
         print(f"  {pending} groups of similar photos not reviewed yet: run `uv run swcp pick`")
 

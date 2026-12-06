@@ -14,7 +14,7 @@ Raw inputs live in `data/raw/` (gitignored):
 ```sh
 uv run swcp places   # draft missing day start/end names into content/days.yaml (edit by hand)
 uv run swcp tracks   # → web/public/data/{route.geojson,days.json,profile.json,stats.json}
-uv run swcp pick     # choose one photo from each group of similar shots (opens a local page)
+uv run swcp pick     # choose photos from each group of similar shots (opens a local page; a looser round 2 follows)
 uv run swcp photos   # → web/public/photos/{thumb,large}/*.webp + web/public/data/photos.json
 ```
 
