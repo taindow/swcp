@@ -163,6 +163,14 @@ body {
 .chapter.is-active {
   opacity: 1;
 }
+.chapter:not(.is-active) {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .chapter:not(.is-active):hover {
+    opacity: 0.7;
+  }
+}
 .chapter.day {
   min-height: 34vh;
   border-top: 1px solid var(--line);

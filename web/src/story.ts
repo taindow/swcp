@@ -42,6 +42,13 @@ function duration(s: number) {
   return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
 }
 
+/**
+ * Camera bearing that looks in from the sea. The walk went anti-clockwise, so the sea was
+ * always on the left: facing 90° right of the walking direction puts the sea behind the
+ * camera and the cliffs in front of it.
+ */
+const inlandBearing = (d: DayRecord) => (d.bearing + 90) % 360;
+
 const dayTitle = (d: DayRecord) =>
   d.headline ?? (d.start_name && d.end_name ? `${d.start_name} to ${d.end_name}` : d.title);
 
@@ -92,6 +99,7 @@ export class Story {
     window.addEventListener("resize", () => this.active && this.frame(this.active, false));
     this.root.hidden = false;
 
+    this.setupClicks();
     this.jumpToHash(false);
     this.observe();
   }
@@ -234,6 +242,33 @@ export class Story {
     this.scroller.scrollTo({ top: Math.max(0, top), behavior: smooth && !REDUCED_MOTION.matches ? "smooth" : "auto" });
   }
 
+  /** Click a section to go to it; ↑/↓ (or j/k) step through the days. */
+  private setupClicks() {
+    this.scroller.addEventListener("click", (e) => {
+      const target = e.target as HTMLElement;
+      if (target.closest("a, button")) return; // links and buttons inside a section keep working
+      const el = target.closest<HTMLElement>(".chapter");
+      if (!el || el.classList.contains("is-active") || getSelection()?.toString()) return;
+      this.stop();
+      this.goTo(el.dataset.section!, true);
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
+      const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      this.stop();
+      this.step(step);
+    });
+  }
+
+  /** Move to the next (+1) or previous (-1) section. */
+  step(dir: number) {
+    const i = this.active ? this.sections.indexOf(this.active) : 0;
+    const next = this.sections[Math.min(this.sections.length - 1, Math.max(0, i + dir))];
+    this.goTo(next.id, true);
+  }
+
   private jumpToHash(smooth: boolean) {
     const id = location.hash.slice(1);
     const s = this.sections.find((x) => x.id === id);
@@ -315,14 +350,12 @@ export class Story {
     const padding = this.padding();
     let target: Parameters<Map["jumpTo"]>[0];
     if (s.kind === "day") {
-      // Look along the coast with the walking direction to the right: for this anti-clockwise
-      // walk the sea is then on the far side, so the view looks out over the coast to sea.
-      const bearing = (s.day.bearing - 90 + 360) % 360;
-      const pitch = 58;
+      const bearing = inlandBearing(s.day);
+      const pitch = 62;
       const cam = this.map.cameraForBounds(s.day.bbox, { padding, bearing, pitch, absolutePadding: true, maxZoom: 14.2 });
       target = { ...cam, bearing, pitch, padding };
     } else if (s.kind === "rest") {
-      target = { center: s.after.end, zoom: 12.6, bearing: (s.after.bearing - 90 + 360) % 360, pitch: 55, padding };
+      target = { center: s.after.end, zoom: 12.6, bearing: inlandBearing(s.after), pitch: 60, padding };
     } else {
       const pitch = s.kind === "finale" ? 40 : 0;
       const cam = this.map.cameraForBounds(this.overview, { padding, bearing: 0, pitch, absolutePadding: true });
