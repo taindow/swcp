@@ -15,6 +15,7 @@ import type { FeatureCollection, Point } from "geojson";
 import { PALETTE, basemapStyle } from "./basemap";
 import { SatelliteControl, Terrain3DControl } from "./controls";
 import { registerDemProtocol } from "./dem";
+import { RouteLayer } from "./routeLayer";
 import type { DayRecord, Route } from "./data";
 
 setWorkerUrl(workerUrl);
@@ -73,8 +74,8 @@ const SKY: SkySpecification = {
   "horizon-color": "#efe9dd",
   "fog-color": PALETTE.land,
   "sky-horizon-blend": 0.7,
-  "horizon-fog-blend": 0.6,
-  "fog-ground-blend": 0.25,
+  "horizon-fog-blend": 0.35,
+  "fog-ground-blend": 0.08,
   "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 10, 1, 12, 0],
 };
 
@@ -84,7 +85,7 @@ const SKY_SATELLITE: SkySpecification = {
   "sky-color": "#a9c4d4",
   "horizon-color": "#dfe6ea",
   "fog-color": "#c9d5da",
-  "fog-ground-blend": 0.4,
+  "fog-ground-blend": 0.12,
 };
 
 /** One colour for the whole walk. */
@@ -117,15 +118,14 @@ export async function createMap(container: string): Promise<Map> {
   map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
   const terrain3d = new Terrain3DControl("terrain", TERRAIN_EXAGGERATION);
   map.addControl(terrain3d, "top-right");
-  map.addControl(
-    new SatelliteControl("satellite", HIDDEN_ON_SATELLITE, (on) => applySatelliteLook(map, on)),
-    "top-right",
-  );
+  const satellite = new SatelliteControl("satellite", HIDDEN_ON_SATELLITE, (on) => applySatelliteLook(map, on));
+  map.addControl(satellite, "top-right");
   map.addControl(new ScaleControl({ unit: "imperial" }), "bottom-left");
 
   await map.once("load");
   addTerrain(map);
   terrain3d.refresh();
+  satellite.set(SatelliteControl.savedPreference() ?? true); // satellite by default
   // Start with the attribution collapsed to its ⓘ button (it opens expanded by default).
   map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
   return map;
@@ -197,49 +197,7 @@ function addTerrain(map: Map) {
 export function addRoute(map: Map, route: Route, days: DayRecord[]) {
   map.addSource("route", { type: "geojson", data: route, lineMetrics: true });
 
-  const isWalk = ["==", ["get", "kind"], "walk"];
   const isTransfer = ["!=", ["get", "kind"], "walk"];
-  const w = (...stops: number[]) => ["interpolate", ["exponential", 1.5], ["zoom"], ...stops];
-
-  // Soft outer glow → light casing → crisp core.
-  map.addLayer({
-    id: "route-glow",
-    type: "line",
-    source: "route",
-    filter: isWalk as never,
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: {
-      "line-color": COLORS.routeGlow,
-      "line-width": w(5, 6, 10, 14, 15, 30) as never,
-      "line-blur": w(5, 4, 10, 10, 15, 22) as never,
-      "line-opacity": 0.28,
-    },
-  });
-  map.addLayer({
-    id: "route-casing",
-    type: "line",
-    source: "route",
-    filter: isWalk as never,
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: {
-      "line-color": COLORS.routeCasing,
-      "line-width": w(5, 2.6, 10, 5, 15, 10) as never,
-      "line-opacity": 0.95,
-    },
-  });
-  map.addLayer({
-    id: "route-transfer",
-    type: "line",
-    source: "route",
-    filter: isTransfer as never,
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: {
-      "line-color": COLORS.route,
-      "line-width": w(6, 2, 12, 3.4, 15, 5) as never,
-      "line-dasharray": [0.01, 2],
-      "line-opacity": 0.9,
-    },
-  });
   map.addLayer({
     id: "route-transfer-label",
     type: "symbol",
@@ -257,19 +215,13 @@ export function addRoute(map: Map, route: Route, days: DayRecord[]) {
     },
     paint: { "text-color": COLORS.route, "text-halo-color": COLORS.routeCasing, "text-halo-width": 1.6 },
   });
-  map.addLayer({
-    id: "route-line",
-    type: "line",
-    source: "route",
-    filter: isWalk as never,
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: {
-      "line-color": COLORS.route,
-      "line-width": w(5, 1.5, 10, 2.8, 15, 5.5) as never,
-    },
-  });
-
   addDayMarkers(map, days);
+
+  // The lines themselves are true 3D screen-space lines (routeLayer.ts): crisp at any tilt,
+  // zoom or basemap. They sit under the day beads and labels.
+  const style = { core: COLORS.route, casing: COLORS.routeCasing, glow: COLORS.routeGlow };
+  map.addLayer(new RouteLayer(route, style, { id: "route-transfers", kinds: ["ferry", "bus", "gap"], dotted: true }), "route-transfer-label");
+  map.addLayer(new RouteLayer(route, style, { id: "route-walk", kinds: ["walk"] }), "route-transfer-label");
 }
 
 /** Small numbered beads where each day began, plus start and finish markers. */

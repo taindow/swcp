@@ -23,6 +23,8 @@ A personal webmap of my South West Coast Path walk (Poole â†’ Minehead, 13 Jun â
 - Route is drawn in a **single accent colour** for all days (no per-day colouring).
 - **Display units are miles and feet** (via `web/src/units.ts`). Data files stay metric (km, m).
 - Display Strava's distance/ascent figures. Our barometric ascent is only for the profile shape.
-- 3D terrain is on only when the map is tilted (`Terrain3DControl`), because draped lines stretch on steep slopes in a flat view.
+- 3D terrain is on only when the map is tilted (`Terrain3DControl`).
+- Route lines are drawn by the custom WebGL layer in `web/src/routeLayer.ts` (screen-space width, sampled terrain heights), not MapLibre line layers, so they stay crisp at any tilt. Don't override `gl.depthRange` in custom layers: MapLibre gives each layer its own depth slice.
+- Satellite imagery is the default basemap; the toggle remembers the viewer's choice.
 - Pin npm dependencies to exact versions released at least two weeks earlier.
 - MapLibre 6 needs `setWorkerUrl()` with the worker imported via `?url` (see `web/src/map.ts`).

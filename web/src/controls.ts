@@ -29,7 +29,7 @@ function group(...buttons: HTMLButtonElement[]): HTMLDivElement {
 /** Toggles the satellite imagery layer (and quiets the drawn basemap underneath it). */
 export class SatelliteControl implements IControl {
   private map?: Map;
-  private btn = button("Satellite imagery", ICONS.satellite, () => this.set(!this.on));
+  private btn = button("Satellite imagery", ICONS.satellite, () => this.set(!this.on, true));
   private on = false;
 
   constructor(
@@ -47,10 +47,29 @@ export class SatelliteControl implements IControl {
     this.btn.parentElement?.remove();
   }
 
-  set(on: boolean) {
+  private static STORAGE_KEY = "swcp.satellite";
+
+  /** The viewer's last choice, if they've toggled it before (per-browser). */
+  static savedPreference(): boolean | null {
+    try {
+      const v = localStorage.getItem(SatelliteControl.STORAGE_KEY);
+      return v === null ? null : v === "1";
+    } catch {
+      return null;
+    }
+  }
+
+  set(on: boolean, remember = false) {
     const map = this.map;
     if (!map) return;
     this.on = on;
+    if (remember) {
+      try {
+        localStorage.setItem(SatelliteControl.STORAGE_KEY, on ? "1" : "0");
+      } catch {
+        /* storage unavailable: fine */
+      }
+    }
     map.setLayoutProperty(this.layerId, "visibility", on ? "visible" : "none");
     for (const id of this.dimWhenOn) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "none" : "visible");
