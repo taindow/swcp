@@ -6,35 +6,45 @@ import {
   ScaleControl,
   TerrainControl,
   setWorkerUrl,
-  type StyleSpecification,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre 6 loads its worker from a sibling file; let Vite emit it and tell MapLibre where.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import type { FeatureCollection, Point } from "geojson";
+
+import { PALETTE, basemapStyle } from "./basemap";
+import type { DayRecord, Route } from "./data";
 
 setWorkerUrl(workerUrl);
 
-import type { Route } from "./data";
-
-// Free, keyless tiles. Swap here if quality or limits ever disappoint.
-const BASE_STYLE = "https://tiles.openfreemap.org/styles/positron";
+// Free, keyless terrain. Fallback: AWS Terrain Tiles
+//   tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"], tileSize: 256
 const DEM = {
   tiles: ["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"],
   tileSize: 512,
   encoding: "terrarium" as const,
   maxzoom: 14,
-  attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>',
+  attribution: '<a href="https://mapterhorn.com/attribution" target="_blank">© Mapterhorn</a>',
 };
-// Fallback DEM: AWS Terrain Tiles (256 px PNG, terrarium, maxzoom 15)
-// tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"], tileSize: 256
+
+// Sea-floor depths for shading the sea (Mapterhorn has no bathymetry).
+const BATHYMETRY = {
+  tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+  tileSize: 256,
+  encoding: "terrarium" as const,
+  maxzoom: 10,
+  attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank">Terrain Tiles</a>',
+};
 
 const TERRAIN_EXAGGERATION = 1.4;
 
+/** One colour for the whole walk. */
 export const COLORS = {
-  route: "#d9480f",
-  routeCasing: "#fff8f0",
-  transfer: "#5c677d",
-};
+  route: "#d24e2a",
+  routeGlow: "#e8693f",
+  routeCasing: "#fffaf3",
+  ink: "#2f2b25",
+} as const;
 
 // The South West peninsula, framed with a little sea around it.
 const SW_BOUNDS: [[number, number], [number, number]] = [
@@ -45,12 +55,13 @@ const SW_BOUNDS: [[number, number], [number, number]] = [
 export async function createMap(container: string): Promise<Map> {
   const map = new Map({
     container,
-    style: BASE_STYLE,
+    style: basemapStyle(),
     bounds: SW_BOUNDS,
     fitBoundsOptions: { padding: 40 },
-    maxPitch: 75,
+    maxPitch: 78,
     attributionControl: false,
     hash: "map",
+    fadeDuration: 200,
   });
 
   map.addControl(new AttributionControl({ compact: true }), "bottom-right");
@@ -60,21 +71,41 @@ export async function createMap(container: string): Promise<Map> {
 
   await map.once("load");
   addTerrain(map);
+  // Start with the attribution collapsed to its ⓘ button (it opens expanded by default).
+  map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
   return map;
-}
-
-function firstLayerId(map: Map, predicate: (id: string, type: string) => boolean): string | undefined {
-  const style = map.getStyle() as StyleSpecification;
-  return style.layers.find((l) => predicate(l.id, l.type))?.id;
 }
 
 function addTerrain(map: Map) {
   // Separate sources for hillshade and 3D terrain, as MapLibre recommends.
   map.addSource("hillshade", { type: "raster-dem", ...DEM });
   map.addSource("terrain", { type: "raster-dem", ...DEM });
+  map.addSource("bathymetry", { type: "raster-dem", ...BATHYMETRY });
 
-  // Hillshade sits just above water/landcover, under roads and labels.
-  const beforeId = firstLayerId(map, (id, type) => type === "symbol" || /road|highway|tunnel|bridge/.test(id));
+  // Depth tint: transparent at the shoreline (the pale water fill shows), deepening offshore.
+  map.addLayer(
+    {
+      id: "bathymetry",
+      type: "color-relief",
+      source: "bathymetry",
+      paint: {
+        "color-relief-color": [
+          "interpolate",
+          ["linear"],
+          ["elevation"],
+          -120, "rgba(150, 182, 190, 1)",
+          -60, "rgba(160, 189, 196, 1)",
+          -30, "rgba(170, 198, 202, 0.9)",
+          -12, "rgba(180, 206, 207, 0.6)",
+          -4, "rgba(188, 213, 213, 0.2)",
+          -1, "rgba(188, 213, 213, 0)",
+        ],
+        "color-relief-opacity": 1,
+      },
+    },
+    "waterway",
+  );
+
   map.addLayer(
     {
       id: "hillshade",
@@ -82,32 +113,49 @@ function addTerrain(map: Map) {
       source: "hillshade",
       paint: {
         "hillshade-method": "multidirectional",
-        "hillshade-exaggeration": 0.45,
-        "hillshade-shadow-color": "#5b5446",
-        "hillshade-highlight-color": "#fffdf7",
-        "hillshade-accent-color": "#7a705c",
+        "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 6, 0.3, 9, 0.45, 12, 0.4, 15, 0.3],
+        "hillshade-shadow-color": "#6d6352",
+        "hillshade-highlight-color": "#fffbf2",
+        "hillshade-accent-color": "#8a7d64",
       },
     },
-    beforeId,
+    // Below the sea fill: land keeps its shading, and the DEM's empty sea tiles can't leave seams.
+    "water",
   );
 
   map.setTerrain({ source: "terrain", exaggeration: TERRAIN_EXAGGERATION });
   map.setSky({
-    "sky-color": "#bcd4e6",
-    "horizon-color": "#f3efe6",
-    "fog-color": "#f3efe6",
-    "sky-horizon-blend": 0.6,
-    "horizon-fog-blend": 0.7,
-    "fog-ground-blend": 0.3,
+    "sky-color": "#c3d6de",
+    "horizon-color": "#efe9dd",
+    "fog-color": PALETTE.land,
+    "sky-horizon-blend": 0.7,
+    "horizon-fog-blend": 0.6,
+    "fog-ground-blend": 0.25,
+    "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 10, 1, 12, 0],
   });
 }
 
-export function addRoute(map: Map, route: Route) {
+export function addRoute(map: Map, route: Route, days: DayRecord[]) {
   map.addSource("route", { type: "geojson", data: route, lineMetrics: true });
 
-  const isWalk = ["==", ["get", "kind"], "walk"] as const;
-  const isTransfer = ["!=", ["get", "kind"], "walk"] as const;
+  const isWalk = ["==", ["get", "kind"], "walk"];
+  const isTransfer = ["!=", ["get", "kind"], "walk"];
+  const w = (...stops: number[]) => ["interpolate", ["exponential", 1.5], ["zoom"], ...stops];
 
+  // Soft outer glow → light casing → crisp core.
+  map.addLayer({
+    id: "route-glow",
+    type: "line",
+    source: "route",
+    filter: isWalk as never,
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: {
+      "line-color": COLORS.routeGlow,
+      "line-width": w(5, 6, 10, 14, 15, 30) as never,
+      "line-blur": w(5, 4, 10, 10, 15, 22) as never,
+      "line-opacity": 0.28,
+    },
+  });
   map.addLayer({
     id: "route-casing",
     type: "line",
@@ -116,8 +164,8 @@ export function addRoute(map: Map, route: Route) {
     layout: { "line-join": "round", "line-cap": "round" },
     paint: {
       "line-color": COLORS.routeCasing,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 6, 3.5, 10, 6, 14, 10],
-      "line-opacity": 0.9,
+      "line-width": w(5, 2.6, 10, 5, 15, 10) as never,
+      "line-opacity": 0.95,
     },
   });
   map.addLayer({
@@ -125,13 +173,30 @@ export function addRoute(map: Map, route: Route) {
     type: "line",
     source: "route",
     filter: isTransfer as never,
-    layout: { "line-join": "round", "line-cap": "butt" },
+    layout: { "line-join": "round", "line-cap": "round" },
     paint: {
-      "line-color": COLORS.transfer,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.2, 12, 2.5],
-      "line-dasharray": [2, 2],
-      "line-opacity": 0.85,
+      "line-color": COLORS.route,
+      "line-width": w(6, 2, 12, 3.4, 15, 5) as never,
+      "line-dasharray": [0.01, 2],
+      "line-opacity": 0.9,
     },
+  });
+  map.addLayer({
+    id: "route-transfer-label",
+    type: "symbol",
+    source: "route",
+    filter: ["all", isTransfer, ["has", "label"]] as never,
+    minzoom: 10,
+    layout: {
+      "symbol-placement": "line",
+      "text-field": ["match", ["get", "kind"], "bus", "Bus", "ferry", "Ferry", ""],
+      "text-font": ["Noto Sans Italic"],
+      "text-size": 11,
+      "text-letter-spacing": 0.08,
+      "symbol-spacing": 400,
+      "text-offset": [0, -0.9],
+    },
+    paint: { "text-color": COLORS.route, "text-halo-color": COLORS.routeCasing, "text-halo-width": 1.6 },
   });
   map.addLayer({
     id: "route-line",
@@ -141,7 +206,111 @@ export function addRoute(map: Map, route: Route) {
     layout: { "line-join": "round", "line-cap": "round" },
     paint: {
       "line-color": COLORS.route,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.8, 10, 3, 14, 5],
+      "line-width": w(5, 1.5, 10, 2.8, 15, 5.5) as never,
+    },
+  });
+
+  addDayMarkers(map, days);
+}
+
+/** Small numbered beads where each day began, plus start and finish markers. */
+function addDayMarkers(map: Map, days: DayRecord[]) {
+  const first = days[0];
+  const last = days[days.length - 1];
+  const points: FeatureCollection<Point> = {
+    type: "FeatureCollection",
+    features: [
+      ...days.slice(1).map((d) => ({
+        type: "Feature" as const,
+        properties: { kind: "day", day: d.day, label: String(d.day) },
+        geometry: { type: "Point" as const, coordinates: d.start },
+      })),
+      {
+        type: "Feature",
+        properties: { kind: "start", day: first.day, label: "START\nSouth Haven Point" },
+        geometry: { type: "Point", coordinates: first.start },
+      },
+      {
+        type: "Feature",
+        properties: { kind: "finish", day: last.day, label: "FINISH\nMinehead" },
+        geometry: { type: "Point", coordinates: last.end },
+      },
+    ],
+  };
+  map.addSource("day-points", { type: "geojson", data: points });
+
+  const isDay = ["==", ["get", "kind"], "day"];
+  const isEnd = ["!=", ["get", "kind"], "day"];
+
+  map.addLayer({
+    id: "day-beads",
+    type: "circle",
+    source: "day-points",
+    filter: isDay as never,
+    minzoom: 7.5,
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 7.5, 2, 10, 4, 14, 6],
+      "circle-color": COLORS.routeCasing,
+      "circle-stroke-color": COLORS.route,
+      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 7.5, 1, 12, 2],
+      "circle-pitch-alignment": "map",
+      "circle-opacity": ["interpolate", ["linear"], ["zoom"], 7.5, 0, 8.5, 1],
+      "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 7.5, 0, 8.5, 1],
+    },
+  });
+  map.addLayer({
+    id: "day-labels",
+    type: "symbol",
+    source: "day-points",
+    filter: isDay as never,
+    minzoom: 9.5,
+    layout: {
+      "text-field": ["get", "label"],
+      "text-font": ["Noto Sans Bold"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 9.5, 9, 14, 12],
+      "text-offset": [0, -1.15],
+      "text-anchor": "bottom",
+      "text-allow-overlap": false,
+    },
+    paint: {
+      "text-color": COLORS.route,
+      "text-halo-color": COLORS.routeCasing,
+      "text-halo-width": 1.6,
+    },
+  });
+  map.addLayer({
+    id: "endpoints",
+    type: "circle",
+    source: "day-points",
+    filter: isEnd as never,
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 4, 10, 7, 14, 9],
+      "circle-color": COLORS.ink,
+      "circle-stroke-color": COLORS.routeCasing,
+      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 5, 1.5, 12, 3],
+      "circle-pitch-alignment": "map",
+    },
+  });
+  map.addLayer({
+    id: "endpoint-labels",
+    type: "symbol",
+    source: "day-points",
+    filter: isEnd as never,
+    layout: {
+      "text-field": ["get", "label"],
+      "text-font": ["Noto Sans Bold"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 5, 10, 12, 13],
+      "text-letter-spacing": 0.08,
+      "text-line-height": 1.25,
+      "text-anchor": ["match", ["get", "kind"], "start", "right", "left"],
+      "text-offset": ["match", ["get", "kind"], "start", ["literal", [-1.1, 0]], ["literal", [1.1, 0]]],
+      "text-justify": ["match", ["get", "kind"], "start", "right", "left"],
+      "text-allow-overlap": true,
+    },
+    paint: {
+      "text-color": COLORS.ink,
+      "text-halo-color": COLORS.routeCasing,
+      "text-halo-width": 1.8,
     },
   });
 }

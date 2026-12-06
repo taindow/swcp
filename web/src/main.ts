@@ -1,6 +1,6 @@
 import "./style.css";
 
-import { loadRoute, loadStats, type Stats } from "./data";
+import { loadDays, loadRoute, loadStats, type Stats } from "./data";
 import { addRoute, createMap, routeBounds } from "./map";
 
 const fmtDate = (iso: string) =>
@@ -8,11 +8,11 @@ const fmtDate = (iso: string) =>
 
 function renderTitle(stats: Stats) {
   const el = document.getElementById("title")!;
-  el.querySelector(".dates")!.textContent = `${fmtDate(stats.start_date)} – ${fmtDate(stats.end_date)} 2026`;
+  el.querySelector(".dates")!.textContent = `${fmtDate(stats.start_date)} – ${fmtDate(stats.end_date)} 2026 · ${stats.calendar_days} days`;
   const items: [string, string][] = [
     [stats.strava_distance_km.toLocaleString("en-GB", { maximumFractionDigits: 0 }), "km"],
     [stats.strava_ascent_m.toLocaleString("en-GB"), "m climbed"],
-    [String(stats.walking_days), "walking days"],
+    [String(stats.walking_days), "days walking"],
   ];
   el.querySelector(".stats")!.innerHTML = items
     .map(([v, k]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)
@@ -21,8 +21,8 @@ function renderTitle(stats: Stats) {
 }
 
 async function main() {
-  const [map, route, stats] = await Promise.all([createMap("map"), loadRoute(), loadStats()]);
-  addRoute(map, route);
+  const [map, route, days, stats] = await Promise.all([createMap("map"), loadRoute(), loadDays(), loadStats()]);
+  addRoute(map, route, days);
   renderTitle(stats);
   if (!location.hash) map.fitBounds(routeBounds(route), { padding: 60, duration: 0 });
 }

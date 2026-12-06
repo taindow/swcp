@@ -1,17 +1,22 @@
 :root {
-  --ink: #2b2a26;
-  --muted: #6f6a5f;
-  --paper: #fbf8f2;
-  --accent: #d9480f;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ink: #2f2b25;
+  --muted: #776f62;
+  --paper: #f8f4ec;
+  --line: #e2d9c8;
+  --accent: #d24e2a;
+  --sea: #4c6f79;
+  --serif: "Fraunces", ui-serif, Georgia, "Times New Roman", serif;
+  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--sans);
   color: var(--ink);
+  -webkit-font-smoothing: antialiased;
 }
 
 html,
 body {
   margin: 0;
   height: 100%;
-  background: var(--paper);
+  background: #f1ece1;
 }
 
 #map {
@@ -19,37 +24,73 @@ body {
   inset: 0;
 }
 
+/* Soft paper-toned vignette that pulls the eye toward the coast. */
+.vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 120% 100% at 50% 50%, transparent 60%, rgb(120 100 70 / 0.12) 100%),
+    linear-gradient(to bottom, rgb(248 244 236 / 0.35), transparent 14%, transparent 90%, rgb(248 244 236 / 0.3));
+}
+
+/* ---------------------------------------------------------------- title card */
+
 .title-card {
   position: absolute;
-  top: calc(16px + env(safe-area-inset-top, 0px));
-  left: 16px;
-  max-width: calc(100vw - 96px);
-  padding: 14px 18px;
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
-  backdrop-filter: blur(8px);
-  border-radius: 10px;
-  box-shadow: 0 2px 16px rgb(0 0 0 / 0.08);
+  top: calc(20px + env(safe-area-inset-top, 0px));
+  left: 20px;
+  max-width: min(360px, calc(100vw - 96px));
+  padding: 18px 22px 16px;
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 14px;
+  box-shadow:
+    0 1px 2px rgb(60 45 20 / 0.06),
+    0 8px 32px rgb(60 45 20 / 0.1);
+  animation: rise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.title-card .eyebrow {
+  margin: 0 0 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
 }
 
 .title-card h1 {
   margin: 0;
-  font-family: ui-serif, Georgia, serif;
-  font-size: 1.35rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-family: var(--serif);
+  font-optical-sizing: auto;
+  font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.1rem);
+  font-weight: 500;
+  line-height: 1.02;
+  letter-spacing: -0.015em;
+  font-variation-settings: "SOFT" 50;
+}
+
+.title-card h1 em {
+  font-style: italic;
+  font-weight: 400;
 }
 
 .title-card .dates {
-  margin: 2px 0 10px;
+  margin: 8px 0 14px;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 
 .title-card .stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 18px;
+  gap: 6px 22px;
   margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 .title-card .stats div {
@@ -59,17 +100,76 @@ body {
 
 .title-card dt {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 
 .title-card dd {
   margin: 0;
-  font-size: 1.1rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--accent);
+  font-family: var(--serif);
+  font-size: 1.45rem;
+  font-weight: 500;
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 1.1;
+}
+
+@media (max-width: 520px) {
+  .title-card {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    padding: 14px 16px 12px;
+  }
+  .title-card .stats {
+    gap: 4px 16px;
+  }
+  .title-card dd {
+    font-size: 1.2rem;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .title-card {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- map chrome */
+
+.maplibregl-ctrl-group {
+  border-radius: 10px !important;
+  background: color-mix(in srgb, var(--paper) 92%, transparent) !important;
+  box-shadow: 0 2px 12px rgb(60 45 20 / 0.12) !important;
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top-color: var(--line) !important;
+}
+
+.maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--paper) 80%, transparent) !important;
+  font-family: var(--sans);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.maplibregl-ctrl-attrib a {
+  color: var(--muted);
+}
+
+.maplibregl-ctrl-scale {
+  background: color-mix(in srgb, var(--paper) 75%, transparent);
+  border-color: var(--muted);
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 10px;
 }
 
 .fatal {

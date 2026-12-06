@@ -86,13 +86,19 @@ TODO, carried forward:
 - [x] Day 3 bus (Corfe → Wareham → Wool → Lulworth) drawn from `content/transfers.geojson`. That file holds hand-made routes, each matched to a day's gap by its endpoints.
 - [x] Checked with headless-Chrome screenshots: overview, Purbeck/bus, tilted Exmoor coast.
 
-### Phase 3: Design pass (make it *beautiful*)
-- [ ] Custom style: muted land (warm off-white/sage), soft deep sea with subtle depth, minimal labels (towns, headlands, bays only), roads quieted.
-- [ ] Route: glowing line (wide soft casing plus a crisp core). Optionally colour it by day or along a gradient from start to finish. Walked days look strong; ferries are dashed.
-- [ ] Typography: an editorial serif for headings with a clean sans for UI (Google Fonts).
-- [ ] Day start/end markers, plus start and finish monuments (South Haven Point, Minehead).
-- [ ] Light sky/fog for the 3D horizon.
-- [ ] Check: screenshot review, then iterate until it feels right.
+### Phase 3: Design pass ✅ (awaiting review)
+- [x] Custom style in `web/src/basemap.ts` over OpenFreeMap vector tiles:
+  - warm paper land with faint wood, heath and sand tints;
+  - quiet white roads, footpaths dotted from z12.5;
+  - few labels: uppercase letter-spaced towns and cities, italic water names, peaks with heights from z11.5.
+- [x] Sea: a pale shallow fill plus **real depth shading** from AWS Terrain Tiles bathymetry (a `color-relief` layer, transparent at the shore and deepening offshore).
+  - We first tried blurred coastline strokes, but OpenMapTiles splits ocean polygons along a grid, so they drew seams.
+- [x] Hillshade (Mapterhorn, multidirectional, warm shadows) sits *below* the sea fill. Mapterhorn has no sea tiles, which otherwise left streaks in 3D. AWS terrain was tried for 3D and was worse (seams in its seabed data).
+- [x] Route in a **single colour** (`#d24e2a`): soft glow, then cream casing, then crisp core. Transfers are dotted in the same colour, with a "Bus"/"Ferry" label along the line.
+- [x] Numbered day beads (from z7.5, labels from z9.5) and START / FINISH markers.
+- [x] Fraunces (headings, numbers) and Inter (UI) via Google Fonts. Map labels use Noto Sans (the only glyphs OpenFreeMap serves).
+- [x] Sky/fog tuned to the palette, a paper-toned vignette, restyled controls, collapsed attribution, favicon.
+- [ ] Owner review locally, then iterate.
 
 ### Phase 4: Story mode
 - [ ] Layout: map full-bleed. Story panel on the left (desktop) or a draggable bottom sheet (mobile).
@@ -132,9 +138,10 @@ TODO, carried forward:
 - [ ] Attribution (OpenFreeMap/OSM, terrain data) shown neatly.
 - [ ] Favicon, social/OG image of the route.
 
-### Phase 8: Deploy
-- [ ] GitHub repo, then a `pages.yml` workflow that builds `web/` and deploys `dist/` (generated data is committed, so CI needs no Python or raw data).
+### Phase 8: Deploy (prepared locally; **the owner pushes manually**, see CLAUDE.md)
+- [ ] Prepare locally: a `pages.yml` workflow that builds `web/` and deploys `dist/` (generated data is committed, so CI needs no Python or raw data).
 - [ ] Set Vite `base` for the repo path (`/swcp/`), or set up a custom domain later.
+- [ ] Hand over: the owner creates the repo, pushes and enables Pages. **Agents never push.**
 - [ ] Check: the live site works on desktop and phone.
 
 ---
