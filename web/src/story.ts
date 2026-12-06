@@ -23,8 +23,8 @@ const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 const ACTIVE_LINE = 0.3; // fraction of the panel height
 const FLY_MS = 2600;
 const DRAW_MS = 3200;
-const PLAY_DAY_MS = 7000;
-const PLAY_REST_MS = 3200;
+const PLAY_DAY_MS = 5000;
+const PLAY_REST_MS = 2400;
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

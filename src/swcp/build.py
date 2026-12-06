@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -116,6 +117,14 @@ def _profile(days: list[Day]):
     return profile, {dd: (a, b) for dd, a, b in day_ranges}
 
 
+# Strava stores @-mentions as "[strava://athletes/<id>/<name length>]Name": keep just the name.
+_MENTION = re.compile(r"\[strava://athletes/\d+/\d+\]")
+
+
+def _strip_mentions(text: str) -> str:
+    return _MENTION.sub("", text)
+
+
 def _day_record(d: Day, km_range: tuple[float, float]) -> dict:
     walk = d.of_kind("walk")
     moving = d.of_kind("walk", "ferry")
@@ -136,7 +145,7 @@ def _day_record(d: Day, km_range: tuple[float, float]) -> dict:
     start = [float(walk[0].lon[0]), float(walk[0].lat[0])]
     end = [float(walk[-1].lon[-1]), float(walk[-1].lat[-1])]
     acts = d.activities
-    descriptions = [a.description for a in acts if a.description]
+    descriptions = [_strip_mentions(a.description) for a in acts if a.description]
 
     return {
         "day": d.day,
