@@ -35,6 +35,7 @@ async function main() {
     loadPhotos(),
   ]);
   const layers = addRoute(map, route, days);
+  if (import.meta.env.DEV) (window as unknown as { __map: unknown }).__map = map; // for local debugging only
   const photos = new Photos(map, photoList);
   const story = new Story(
     map,
@@ -48,7 +49,8 @@ async function main() {
     },
     { keepCamera: devView, photos: photoList, openPhoto: (i) => photos.focus(i) },
   );
-  addRouteHover(map, profile, days, (day) => story.selectDay(day));
+  // Clicking the route selects the day in the story but leaves the camera where it is.
+  addRouteHover(map, profile, days, (day) => story.selectDay(day, false));
 
   // Lift the curtain once the first view has drawn (or after a few seconds regardless).
   const reveal = () => loader.classList.add("is-done");

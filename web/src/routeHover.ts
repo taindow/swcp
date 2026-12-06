@@ -27,7 +27,12 @@ export function addRouteHover(map: Map, profile: Profile, days: DayRecord[], onS
   let shown = 0;
   let frame = 0;
 
-  const nearestDay = (x: number, y: number, radius: number) => {
+  // Screen positions of the in-view points, worked out once per camera position (projecting
+  // with terrain isn't free) and reused for every mouse move until the map moves again.
+  let cache: { idx: Int32Array; x: Float32Array; y: Float32Array } | null = null;
+  map.on("move", () => (cache = null));
+  const screenPoints = () => {
+    if (cache) return cache;
     const [[w, s], [e, n]] = map.getBounds().toArray();
     const inView: number[] = [];
     for (let i = 0; i < profile.lon.length; i++) {
@@ -36,15 +41,27 @@ export function addRouteHover(map: Map, profile: Profile, days: DayRecord[], onS
       if (lon >= w && lon <= e && lat >= s && lat <= n) inView.push(i);
     }
     const stride = Math.max(1, Math.floor(inView.length / 3000));
-    let best = -1;
-    let bestD = radius * radius;
-    for (let k = 0; k < inView.length; k += stride) {
+    const count = Math.ceil(inView.length / stride);
+    cache = { idx: new Int32Array(count), x: new Float32Array(count), y: new Float32Array(count) };
+    for (let k = 0, j = 0; k < inView.length; k += stride, j++) {
       const i = inView[k];
       const p = map.project([profile.lon[i], profile.lat[i]]);
-      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      cache.idx[j] = i;
+      cache.x[j] = p.x;
+      cache.y[j] = p.y;
+    }
+    return cache;
+  };
+
+  const nearestDay = (x: number, y: number, radius: number) => {
+    const pts = screenPoints();
+    let best = -1;
+    let bestD = radius * radius;
+    for (let j = 0; j < pts.idx.length; j++) {
+      const d = (pts.x[j] - x) ** 2 + (pts.y[j] - y) ** 2;
       if (d < bestD) {
         bestD = d;
-        best = i;
+        best = pts.idx[j];
       }
     }
     return best < 0 ? null : { day: dayOf[best], lngLat: [profile.lon[best], profile.lat[best]] as [number, number] };

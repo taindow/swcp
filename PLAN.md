@@ -155,11 +155,19 @@ Decision: no elevation chart. A floating card took too much map, and inside the 
 - [ ] Hand over: the owner creates the repo, pushes and sets Settings → Pages → Source to "GitHub Actions". **Agents never push.**
 - [ ] Check: the live site works on desktop and phone, and a shared link shows the preview card.
 
+### After launch: review (performance, cleanup, security)
+- [x] Route layer: rebuilding geometry after a height update took ~45 ms (per-vertex array allocations); now precomputed mercator positions and in-place writes, ~4 ms. Height re-sampling after each move runs in ~4 ms slices across frames instead of a 10–50 ms block (twice per gesture). This was the hitch at the end of every drag/rotate.
+- [x] Story panel: no `backdrop-filter` blur (re-blurring the moving map every frame); 96% opaque paper instead.
+- [x] Satellite mode hides the hillshade (it was drawn, and its DEM tiles loaded, under the opaque imagery). 3D terrain source capped at z14 (hillshade keeps z16).
+- [x] Route hover: screen positions cached per camera position instead of re-projected on every mouse move.
+- [x] Clicking the route selects the day in the story but keeps the camera; only the story panel moves the camera.
+- [x] Phone sheet: drag from the handle or the top bar, follows the finger via transform (no relayout per move), flick to the next size; map controls hidden at full height.
+- [x] Security: picker server checks Host (DNS rebinding), Origin + JSON content type for writes (CSRF), rejects unknown groups. Workflow checkout without persisted credentials. No secrets in the repo; published WebP photos carry no EXIF/GPS; Strava text is escaped before insertion.
+
 ---
 
 ## Open items / to decide later
 - Site title and any intro text I want to write.
-- Route colouring: a single accent colour, or a gradient by day?
 - Include the 23 album videos (MP4s, timestamped so they can be placed)? Probably skip for v1; maybe add a few as short clips later.
 - Is the album split across more zips (`…-1-002.zip`)? The first is exactly ~2.0 GB, which is Google's split size.
 - Should the "official" SWCP route (OSM relation) show faintly underneath for context?

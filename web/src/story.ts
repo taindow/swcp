@@ -290,10 +290,10 @@ export class Story {
     for (const s of this.sections) this.observer.observe(s.el);
   }
 
-  /** Go to a day from outside the panel (e.g. clicking the route on the map). */
-  selectDay(day: number) {
+  /** Go to a day from outside the panel (e.g. clicking the route on the map, which keeps the camera). */
+  selectDay(day: number, moveCamera = true) {
     this.stop();
-    this.goTo(`day-${day}`, true);
+    this.goTo(`day-${day}`, true, moveCamera);
   }
 
   /**
@@ -301,10 +301,10 @@ export class Story {
    * Selecting doesn't depend on the scroll, so it works with the panel folded away, and the
    * sections scrolled past on the way don't each fly the camera.
    */
-  private goTo(id: string, smooth: boolean) {
+  private goTo(id: string, smooth: boolean, moveCamera = true) {
     const s = this.sections.find((x) => x.id === id);
     if (!s) return;
-    if (s !== this.active) this.activate(s, !smooth);
+    if (s !== this.active) this.activate(s, !smooth, moveCamera);
     this.programmatic = true;
     clearTimeout(this.programmaticTimer);
     const done = () => {
@@ -358,7 +358,7 @@ export class Story {
 
   // ------------------------------------------------------------------ state
 
-  private activate(s: Section, instant = false) {
+  private activate(s: Section, instant = false, moveCamera = true) {
     this.active = s;
     for (const x of this.sections) x.el.classList.toggle("is-active", x === s);
     for (const b of this.timeline.querySelectorAll<HTMLElement>(".tick")) {
@@ -394,7 +394,7 @@ export class Story {
       this.suppressCamera = false; // dev links (#map=…) keep their camera until the first scroll
       return;
     }
-    this.frame(s, !instant);
+    if (moveCamera) this.frame(s, !instant);
   }
 
   private setRoute(reveal: number, active: number) {
@@ -489,42 +489,76 @@ export class Story {
 
   // ------------------------------------------------------------------ mobile sheet
 
+  /**
+   * Phone bottom sheet: drag the handle or the top bar (not its buttons) between three sizes.
+   * While dragging, the sheet slides with transform only (no relayout of the story per finger
+   * move); its height is committed once it settles. A flick goes to the next size that way.
+   */
   private setupSheet() {
-    const handle = this.root.querySelector<HTMLElement>(".sheet-handle")!;
+    const root = this.root;
+    const grab = [root.querySelector<HTMLElement>(".sheet-handle")!, root.querySelector<HTMLElement>(".story-bar")!];
     const snaps = () => [0.24, 0.48, 0.86].map((f) => f * window.innerHeight);
-    let startY = 0;
-    let startH = 0;
-    let dragging = false;
     // On the root so the map controls can sit above the sheet too.
     const setH = (h: number) => document.documentElement.style.setProperty("--sheet-h", `${Math.round(h)}px`);
-    handle.addEventListener("pointerdown", (e) => {
-      if (!MOBILE.matches) return;
-      dragging = true;
-      startY = e.clientY;
-      startH = this.root.getBoundingClientRect().height;
-      handle.setPointerCapture(e.pointerId);
-      this.root.classList.add("is-dragging");
-    });
-    handle.addEventListener("pointermove", (e) => {
-      if (!dragging) return;
-      const [lo, , hi] = snaps();
-      setH(Math.min(hi, Math.max(lo, startH + startY - e.clientY)));
-    });
-    const end = (e: PointerEvent) => {
-      if (!dragging) return;
-      dragging = false;
-      this.root.classList.remove("is-dragging");
-      const h = this.root.getBoundingClientRect().height;
-      const moved = Math.abs(e.clientY - startY) > 6;
-      const s = snaps();
-      // A tap cycles through the sizes; a drag snaps to the nearest one.
-      const target = moved
-        ? s.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a))
-        : s[(s.findIndex((x) => Math.abs(x - h) < 30) + 1) % s.length];
-      setH(target);
-      window.setTimeout(() => this.active && this.frame(this.active, true), 320);
+    let drag: { id: number; y0: number; h0: number; hi: number; h: number; moved: boolean; trail: [number, number][] } | null = null;
+
+    const onDown = (e: PointerEvent) => {
+      if (!MOBILE.matches || drag || (e.target as HTMLElement).closest("button, a")) return;
+      const h0 = root.getBoundingClientRect().height;
+      const hi = snaps()[2];
+      drag = { id: e.pointerId, y0: e.clientY, h0, hi, h: h0, moved: false, trail: [[e.timeStamp, e.clientY]] };
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      root.classList.add("is-dragging");
+      // Full height once, then slide it down so its top edge stays under the finger.
+      root.style.height = `${hi}px`;
+      root.style.transform = `translateY(${hi - h0}px)`;
     };
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
+    const onMove = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const [lo] = snaps();
+      drag.h = Math.min(drag.hi, Math.max(lo, drag.h0 + drag.y0 - e.clientY));
+      drag.moved ||= Math.abs(e.clientY - drag.y0) > 6;
+      drag.trail.push([e.timeStamp, e.clientY]);
+      if (drag.trail.length > 5) drag.trail.shift();
+      root.style.transform = `translateY(${drag.hi - drag.h}px)`;
+    };
+    const onEnd = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag;
+      drag = null;
+      const s = snaps();
+      let target: number;
+      if (!d.moved) {
+        // A tap cycles through the sizes.
+        target = s[(s.findIndex((x) => Math.abs(x - d.h0) < 30) + 1) % s.length];
+      } else {
+        const [t0, y0] = d.trail[0];
+        const v = (y0 - e.clientY) / Math.max(1, e.timeStamp - t0); // px/ms, + = up
+        if (Math.abs(v) > 0.45) target = v > 0 ? (s.find((x) => x > d.h + 10) ?? s[2]) : ([...s].reverse().find((x) => x < d.h - 10) ?? s[0]);
+        else target = s.reduce((a, b) => (Math.abs(b - d.h) < Math.abs(a - d.h) ? b : a));
+      }
+      // Slide to the chosen size, then commit it as the real height.
+      root.classList.remove("is-dragging");
+      root.classList.add("is-settling");
+      root.style.transform = `translateY(${d.hi - target}px)`;
+      const commit = () => {
+        root.classList.remove("is-settling");
+        root.style.height = "";
+        root.style.transform = "";
+        setH(target);
+        // At full height there's no room left for the map controls.
+        document.documentElement.classList.toggle("sheet-tall", target > window.innerHeight * 0.6);
+        if (this.active) this.frame(this.active, true);
+      };
+      if (REDUCED_MOTION.matches || Math.abs(target - d.h) < 1) commit();
+      else root.addEventListener("transitionend", commit, { once: true });
+    };
+    for (const el of grab) {
+      el.addEventListener("pointerdown", onDown);
+      el.addEventListener("pointermove", onMove);
+      el.addEventListener("pointerup", onEnd);
+      el.addEventListener("pointercancel", onEnd);
+    }
   }
+
 }

@@ -74,7 +74,9 @@ const HIDDEN_ON_SATELLITE = [
   "landcover-wetland",
   "landcover-sand",
   "landuse-residential",
-  "waterway", "buildings", "path", "road-minor", "road-major-casing", "road-major", "rail"];
+  "waterway", "buildings", "path", "road-minor", "road-major-casing", "road-major", "rail",
+  // Covered by the imagery anyway; hiding it also stops its DEM tiles loading.
+  "hillshade"];
 
 const TERRAIN_EXAGGERATION = 1.4;
 
@@ -147,7 +149,9 @@ export async function createMap(container: string): Promise<Map> {
 function addTerrain(map: Map) {
   // Separate sources for hillshade and 3D terrain, as MapLibre recommends.
   map.addSource("hillshade", { type: "raster-dem", ...DEM });
-  map.addSource("terrain", { type: "raster-dem", ...DEM });
+  // 3D terrain needs less detail than the hillshade: z14 (≈3 m/px here) is plenty for the
+  // mesh and loads far fewer tiles when zoomed in or looking towards the horizon.
+  map.addSource("terrain", { type: "raster-dem", ...DEM, maxzoom: 14 });
   map.addSource("bathymetry", { type: "raster-dem", ...BATHYMETRY });
 
   // Depth tint: transparent at the shoreline (the pale water fill shows), deepening offshore.

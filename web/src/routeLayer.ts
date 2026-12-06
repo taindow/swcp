@@ -169,6 +169,11 @@ void main() {
 interface Path {
   lonlat: [number, number][];
   z: Float64Array; // metres
+  // Mercator x/y relative to the layer origin, and mercator units per metre of height:
+  // fixed, so rebuilding after a height change is just arithmetic.
+  mx: Float64Array;
+  my: Float64Array;
+  mz: Float64Array;
   dist: Float64Array; // cumulative metres along the path
   prog: Float32Array; // day + fraction through the day
 }
@@ -241,6 +246,10 @@ export class RouteLayer implements CustomLayerInterface {
   private origin: MercatorCoordinate;
   private colors: { core: RGBA; casing: RGBA; glow: RGBA };
   private pending = 0;
+  private elevJob = 0;
+  private flat = true; // every height is 0 (terrain off)
+  private segData?: Float32Array;
+  private discData?: Float32Array;
 
   private dotted: boolean;
   private reveal = Infinity;
@@ -262,12 +271,21 @@ export class RouteLayer implements CustomLayerInterface {
         const prog = new Float32Array(lonlat.length);
         // ×0.999 keeps the whole day (even its last vertex) below the next whole number.
         for (let i = 0; i < prog.length; i++) prog[i] = f.properties.day + (0.999 * (offset + dist[i])) / total;
-        return { lonlat, z: new Float64Array(lonlat.length), dist, prog };
+        const n = lonlat.length;
+        return { lonlat, z: new Float64Array(n), dist, prog, mx: new Float64Array(n), my: new Float64Array(n), mz: new Float64Array(n) };
       });
     // Positions are uploaded relative to this origin to keep float32 precision at high zoom.
     const all = this.paths.flatMap((p) => p.lonlat);
     const mid = all[Math.floor(all.length / 2)];
     this.origin = MercatorCoordinate.fromLngLat(mid, 0);
+    for (const p of this.paths) {
+      for (let i = 0; i < p.lonlat.length; i++) {
+        const c = MercatorCoordinate.fromLngLat(p.lonlat[i], 1);
+        p.mx[i] = c.x - this.origin.x;
+        p.my[i] = c.y - this.origin.y;
+        p.mz[i] = c.z; // per metre
+      }
+    }
     this.colors = { core: hex(style.core), casing: hex(style.casing, 0.96), glow: hex(style.glow, 0.28) };
   }
 
@@ -356,33 +374,45 @@ export class RouteLayer implements CustomLayerInterface {
 
   private buildVertices() {
     const gl = this.gl!;
-    const o = this.origin;
     let segs = 0;
     let verts = 0;
     for (const p of this.paths) {
       segs += p.lonlat.length - 1;
       verts += p.lonlat.length;
     }
-    const seg = new Float32Array(segs * 4 * 10);
-    const disc = new Float32Array(verts * 4 * 10);
+    // Written in place with plain arithmetic: this runs after every height update, so no
+    // per-vertex allocations (the old version took ~45 ms; this one a few).
+    const seg = (this.segData ??= new Float32Array(segs * 4 * 10));
+    const disc = (this.discData ??= new Float32Array(verts * 4 * 10));
+    const oz = this.origin.z;
+    const SEG_EXT = [0, -1, 0, 1, 1, -1, 1, 1];
+    const DISC_EXT = [-1, -1, 1, -1, -1, 1, 1, 1];
     let si = 0;
     let di = 0;
-    const SEG_EXT = [[0, -1], [0, 1], [1, -1], [1, 1]];
-    const DISC_EXT = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
     for (const p of this.paths) {
-      const m = p.lonlat.map((ll, i) => {
-        const c = MercatorCoordinate.fromLngLat(ll, p.z[i]);
-        return [c.x - o.x, c.y - o.y, c.z - o.z];
-      });
-      for (let i = 0; i < m.length; i++) {
-        for (const [ex, ey] of DISC_EXT) {
-          disc.set([...m[i], ...m[i], ex, ey, 0, p.prog[i]], di);
+      const { mx, my, mz, z, dist, prog } = p;
+      for (let i = 0; i < mx.length; i++) {
+        const x = mx[i];
+        const y = my[i];
+        const h = z[i] * mz[i] - oz;
+        for (let k = 0; k < 8; k += 2) {
+          disc[di] = x; disc[di + 1] = y; disc[di + 2] = h;
+          disc[di + 3] = x; disc[di + 4] = y; disc[di + 5] = h;
+          disc[di + 6] = DISC_EXT[k]; disc[di + 7] = DISC_EXT[k + 1];
+          disc[di + 8] = 0; disc[di + 9] = prog[i];
           di += 10;
         }
         if (i === 0) continue;
-        for (const [t, side] of SEG_EXT) {
+        const px = mx[i - 1];
+        const py = my[i - 1];
+        const ph = z[i - 1] * mz[i - 1] - oz;
+        for (let k = 0; k < 8; k += 2) {
+          const t = SEG_EXT[k];
           // The whole segment takes its start's progress, so it is styled uniformly.
-          seg.set([...m[i - 1], ...m[i], t, side, t ? p.dist[i] : p.dist[i - 1], p.prog[i - 1]], si);
+          seg[si] = px; seg[si + 1] = py; seg[si + 2] = ph;
+          seg[si + 3] = x; seg[si + 4] = y; seg[si + 5] = h;
+          seg[si + 6] = t; seg[si + 7] = SEG_EXT[k + 1];
+          seg[si + 8] = t ? dist[i] : dist[i - 1]; seg[si + 9] = prog[i - 1];
           si += 10;
         }
       }
@@ -394,38 +424,59 @@ export class RouteLayer implements CustomLayerInterface {
     this.dirty = false;
   }
 
+
   private scheduleElevationUpdate = () => {
     cancelAnimationFrame(this.pending);
     this.pending = requestAnimationFrame(() => this.updateElevations());
   };
 
-  /** Re-sample heights from the rendered terrain for vertices in (or near) the view. */
+  /**
+   * Re-sample heights from the rendered terrain for vertices in (or near) the view.
+   * Done in ~4 ms slices across frames, so it never stalls panning or rotating; a newer
+   * request (the view moved again) abandons an unfinished one.
+   */
   private updateElevations() {
     const map = this.map!;
+    const job = ++this.elevJob;
     const hasTerrain = !!map.getTerrain();
+    if (!hasTerrain && this.flat) return; // already all at sea level
     const [[w, s], [e, n]] = map.getBounds().toArray();
     const pad = Math.max(e - w, n - s) * 0.25;
+    let pi = 0;
+    let i = 0;
     let changed = false;
-    for (const p of this.paths) {
-      for (let i = 0; i < p.lonlat.length; i++) {
-        const [x, y] = p.lonlat[i];
-        let z = 0;
-        if (hasTerrain) {
-          // Terrain tiles are only loaded around the view; keep older samples elsewhere.
-          if (x < w - pad || x > e + pad || y < s - pad || y > n + pad) continue;
-          z = map.queryTerrainElevation([x, y]) ?? 0;
-        }
-        if (p.z[i] !== z) {
-          p.z[i] = z;
-          changed = true;
+    const slice = () => {
+      if (job !== this.elevJob) return;
+      const t0 = performance.now();
+      for (; pi < this.paths.length; pi++, i = 0) {
+        const p = this.paths[pi];
+        for (; i < p.lonlat.length; i++) {
+          if ((i & 127) === 0 && performance.now() - t0 > 4) {
+            this.pending = requestAnimationFrame(slice);
+            return;
+          }
+          const [x, y] = p.lonlat[i];
+          let z = 0;
+          if (hasTerrain) {
+            // Terrain tiles are only loaded around the view; keep older samples elsewhere.
+            if (x < w - pad || x > e + pad || y < s - pad || y > n + pad) continue;
+            z = map.queryTerrainElevation([x, y]) ?? 0;
+          }
+          if (p.z[i] !== z) {
+            p.z[i] = z;
+            changed = true;
+          }
         }
       }
-    }
-    if (changed) {
-      this.dirty = true;
-      map.triggerRepaint();
-    }
+      this.flat = !hasTerrain;
+      if (changed) {
+        this.dirty = true;
+        map.triggerRepaint();
+      }
+    };
+    slice();
   }
+
 
   render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput) {
     if (!this.program || !this.map) return;
