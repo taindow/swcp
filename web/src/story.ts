@@ -72,6 +72,8 @@ export class Story {
   private timeline: HTMLElement;
   private playBtn: HTMLButtonElement;
   private suppressCamera: boolean;
+  private programmatic = false;
+  private programmaticTimer = 0;
 
   constructor(
     private map: Map,
@@ -160,7 +162,7 @@ export class Story {
         <div><dt>Average day</dt><dd>${miles(s.strava_distance_km / s.walking_days)} ${UNIT.distance}</dd><p>${feet(s.strava_ascent_m / s.walking_days)} ${UNIT.elevation} up</p></div>
         <div><dt>Longest day</dt><dd>${miles(s.longest_day.km)} ${UNIT.distance}</dd><p>Day ${s.longest_day.day}</p></div>
         <div><dt>Hilliest day</dt><dd>${feet(s.hilliest_day.ascent_m)} ${UNIT.elevation}</dd><p>Day ${s.hilliest_day.day}</p></div>
-        <div><dt>Highest point</dt><dd>~${feet(s.highest.ele_m)} ${UNIT.elevation}</dd><p>Day ${s.highest.day}</p></div>
+        <div><dt>Highest point</dt><dd>${feet(s.highest.ele_m)} ${UNIT.elevation}</dd><p>Day ${s.highest.day}</p></div>
       </dl>
       ${this.dayBars("Miles each day", (d) => kmToMiles(d.strava.distance_km), (v) => `${v.toFixed(1)} ${UNIT.distance}`)}
       ${this.dayBars("Feet climbed each day", (d) => mToFeet(d.strava.ascent_m), (v) => `${Math.round(v).toLocaleString("en-GB")} ${UNIT.elevation}`)}
@@ -256,6 +258,7 @@ export class Story {
       (entries) => {
         for (const e of entries) {
           if (!e.isIntersecting) continue;
+          if (this.programmatic) continue; // goTo() already chose the section
           const s = this.sections.find((x) => x.el === e.target);
           if (s && s !== this.active) this.activate(s);
         }
@@ -271,9 +274,24 @@ export class Story {
     this.goTo(`day-${day}`, true);
   }
 
+  /**
+   * Select a section directly (Play, the day strip, clicks), then scroll the panel to it.
+   * Selecting doesn't depend on the scroll, so it works with the panel folded away, and the
+   * sections scrolled past on the way don't each fly the camera.
+   */
   private goTo(id: string, smooth: boolean) {
     const s = this.sections.find((x) => x.id === id);
     if (!s) return;
+    if (s !== this.active) this.activate(s, !smooth);
+    this.programmatic = true;
+    clearTimeout(this.programmaticTimer);
+    const done = () => {
+      this.programmatic = false;
+      clearTimeout(this.programmaticTimer);
+      this.scroller.removeEventListener("scrollend", done);
+    };
+    this.scroller.addEventListener("scrollend", done);
+    this.programmaticTimer = window.setTimeout(done, smooth ? 1500 : 150); // no scrollend if hidden / not moved
     // offsetTop is measured from the panel, so take off where the scroll area starts.
     const top = s.el.offsetTop - this.scroller.offsetTop - this.scroller.clientHeight * ACTIVE_LINE + Math.min(s.el.offsetHeight / 2, 24);
     this.scroller.scrollTo({ top: Math.max(0, top), behavior: smooth && !REDUCED_MOTION.matches ? "smooth" : "auto" });

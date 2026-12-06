@@ -126,7 +126,7 @@ Decision: no elevation chart. A floating card took too much map, and inside the 
 - [x] Hover the route on the map → "Day 12 · Brixham to Strete"; click/tap it → fly to that day's story (`web/src/routeHover.ts`, snapping to the nearest 100 m profile point on screen, since the route is a custom WebGL layer).
 - [x] Finale "By the numbers": Everests (4.2×), hours on the move, average day, longest/hilliest day, highest point; clickable per-day bars for miles and feet.
 - [x] Desktop: the « button folds the story panel to a small rail (▶ and ») to free up the map; open by default.
-- [x] Check: numbers checked against stats.json (36,798 m / 8,849 m = 4.2; 875,472 s ≈ 243 h; 1,132 km / 47 ≈ 15.0 mi a day). Highest point (~988 ft) is barometric, a little under the OS figure for Great Hangman (318 m).
+- [x] Check: numbers checked against stats.json (36,798 m / 8,849 m = 4.2; 875,472 s ≈ 243 h; 1,132 km / 47 ≈ 15.0 mi a day). Highest point (988 ft) is barometric, a little under the OS figure for Great Hangman (318 m).
 
 ### Phase 6: Photos (once photos are in `data/photos/`)
 - Source: Google Photos album download `data/raw/photos/South West Coast Path 2026-1-001.zip`. It holds 416 JPGs and 23 MP4s, all original resolution from a Samsung S20 (SM-G981B). Read straight from the zip.
