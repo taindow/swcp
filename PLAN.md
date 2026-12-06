@@ -77,11 +77,14 @@ Findings:
 TODO, carried forward:
 - [ ] Start/end place names per day (e.g. "South Haven Point → Swanage"), from hand-written `content/days.yaml`, possibly seeded by reverse geocoding.
 
-### Phase 2: Frontend skeleton
-- [ ] `web/` Vite + TS scaffold, with `maplibre-gl`.
-- [ ] Load OpenFreeMap style, add Terrarium DEM source → `hillshade` layer and `terrain` (exaggeration ~1.3).
-- [ ] Draw the route from `days.geojson`, fit it to the bounds of the SW peninsula.
-- [ ] Check: the whole route on a 3D map runs locally (`npm run dev`).
+### Phase 2: Frontend skeleton ✅
+- [x] `web/`: Vite 8 + TypeScript 7 + MapLibre GL 6 (pinned to releases at least two weeks old).
+  - MapLibre 6 loads its worker from a separate file, so it's imported with `?url` and passed to `setWorkerUrl()`.
+- [x] OpenFreeMap Positron base, plus Mapterhorn DEM (terrarium, 512 px WebP) → multidirectional hillshade, 3D terrain (×1.4), sky/fog.
+- [x] Route from `route.geojson`: solid walk line with a light casing; ferry, bus and gap segments dashed grey.
+- [x] Title card from `stats.json`. URL hash keeps the camera (`#map=zoom/lat/lon/bearing/pitch`).
+- [x] Day 3 bus (Corfe → Wareham → Wool → Lulworth) drawn from `content/transfers.geojson`. That file holds hand-made routes, each matched to a day's gap by its endpoints.
+- [x] Checked with headless-Chrome screenshots: overview, Purbeck/bus, tilted Exmoor coast.
 
 ### Phase 3: Design pass (make it *beautiful*)
 - [ ] Custom style: muted land (warm off-white/sage), soft deep sea with subtle depth, minimal labels (towns, headlands, bays only), roads quieted.

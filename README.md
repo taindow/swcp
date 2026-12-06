@@ -14,3 +14,14 @@ Raw inputs live in `data/raw/` (gitignored):
 ```sh
 uv run swcp tracks   # → web/public/data/{route.geojson,days.json,profile.json,stats.json}
 ```
+
+`content/` holds hand-maintained inputs, e.g. `transfers.geojson` (bus/taxi routes that replace straight-line gaps).
+
+## Web app
+
+```sh
+cd web
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # typecheck + production build → web/dist
+```

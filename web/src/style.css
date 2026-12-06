@@ -1,0 +1,82 @@
+:root {
+  --ink: #2b2a26;
+  --muted: #6f6a5f;
+  --paper: #fbf8f2;
+  --accent: #d9480f;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--paper);
+}
+
+#map {
+  position: fixed;
+  inset: 0;
+}
+
+.title-card {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: 16px;
+  max-width: calc(100vw - 96px);
+  padding: 14px 18px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border-radius: 10px;
+  box-shadow: 0 2px 16px rgb(0 0 0 / 0.08);
+}
+
+.title-card h1 {
+  margin: 0;
+  font-family: ui-serif, Georgia, serif;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.title-card .dates {
+  margin: 2px 0 10px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.title-card .stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+}
+
+.title-card .stats div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.title-card dt {
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.title-card dd {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.fatal {
+  position: fixed;
+  inset: auto 16px 16px;
+  padding: 12px;
+  background: #fff1f0;
+  border: 1px solid #ffa39e;
+  border-radius: 8px;
+}

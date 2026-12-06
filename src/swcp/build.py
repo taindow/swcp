@@ -25,20 +25,56 @@ def _write(path: Path, obj) -> None:
     print(f"  wrote {path.relative_to(paths.ROOT)}  ({path.stat().st_size / 1024:,.0f} KB)")
 
 
+TRANSFER_MATCH_M = 1500.0
+
+
+def _load_transfers() -> list[dict]:
+    """Hand-made routes (bus, taxi, ferry…) that replace straight-line gaps."""
+    path = paths.CONTENT / "transfers.geojson"
+    if not path.exists():
+        return []
+    return json.loads(path.read_text(encoding="utf-8"))["features"]
+
+
+def _match_transfer(day: int, coords: list[list[float]], transfers: list[dict]) -> dict | None:
+    a, b = coords[0], coords[-1]
+    for t in transfers:
+        if t["properties"]["day"] != day:
+            continue
+        tc = t["geometry"]["coordinates"]
+        if (
+            haversine(a[1], a[0], tc[0][1], tc[0][0]) < TRANSFER_MATCH_M
+            and haversine(b[1], b[0], tc[-1][1], tc[-1][0]) < TRANSFER_MATCH_M
+        ):
+            return t
+    return None
+
+
 def _route_geojson(days: list[Day]) -> dict:
+    transfers = _load_transfers()
+    used = set()
     features = []
     for d in days:
         for i, seg in enumerate(d.segments):
             coords = simplify(seg)
             if len(coords) < 2:
                 continue
+            props = {"day": d.day, "kind": seg.kind, "seq": i}
+            if seg.kind == "gap" and (t := _match_transfer(d.day, coords, transfers)):
+                used.add(id(t))
+                # Pin the ends to the recorded track so the lines join seamlessly.
+                coords = [coords[0], *t["geometry"]["coordinates"][1:-1], coords[-1]]
+                props.update(kind=t["properties"]["kind"], label=t["properties"].get("label"))
             features.append(
                 {
                     "type": "Feature",
-                    "properties": {"day": d.day, "kind": seg.kind, "seq": i},
+                    "properties": props,
                     "geometry": {"type": "LineString", "coordinates": coords},
                 }
             )
+    for t in transfers:
+        if id(t) not in used:
+            print(f"  ! transfer for day {t['properties']['day']} matched no gap")
     return {"type": "FeatureCollection", "features": features}
 
 
