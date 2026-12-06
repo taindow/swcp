@@ -1,0 +1,24 @@
+[project]
+name = "swcp"
+version = "0.1.0"
+description = "Data pipeline for a webmap of my South West Coast Path walk"
+readme = "README.md"
+authors = [
+    { name = "Tom Aindow", email = "tomaindow@googlemail.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "fitdecode>=0.11.0",
+    "numpy>=2.4.6",
+    "pillow>=13.0.0",
+    "pyproj>=3.7.2",
+    "pyyaml>=6.0.4",
+    "shapely>=2.2.0",
+]
+
+[project.scripts]
+swcp = "swcp:main"
+
+[build-system]
+requires = ["uv_build>=0.12.12,<0.13.0"]
+build-backend = "uv_build"

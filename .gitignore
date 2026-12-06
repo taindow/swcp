@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Raw data (Strava export, original photos) — never commit
+/data/
+
+# Frontend
+web/node_modules/
+web/dist/
+
+.DS_Store

@@ -1,0 +1,144 @@
+# SWCP Webmap: Plan
+
+A good-looking, personal webmap of my South West Coast Path walk (summer 2026), hosted on GitHub Pages.
+
+## What we know about the data
+
+- Strava bulk export: `data/raw/strava/export_48246601.zip` (947 MB, 1,727 activities in total).
+- The walk is **52 activities named `SWCP Day 1` … `SWCP Day 47`**, from 13 Jun to 1 Aug 2026.
+  - Some days are split into parts (Day 3, 10, 13, 22). Merge them into one day.
+  - Rest days fall where dates are missing (e.g. 24 Jun, 10 Jul, 21 Jul).
+  - Direction: **anti-clockwise**, from South Haven Point (Poole) to Minehead.
+  - About **1,132 km** and **36.8 km of ascent** (Strava figures, to be re-checked from the traces).
+- Tracks are `.fit.gz` files with 1 s recording (about 8k points per day), timestamps in UTC.
+- Every day has a **diary description** in `activities.csv`. That text drives the story.
+- Strava-attached media (194 items) has **no EXIF** and is downscaled, so it is **not used**.
+- Photos: a **curated set of Android JPEGs** with GPS EXIF, which I'll add later.
+
+## Decisions
+
+| Area | Choice |
+|---|---|
+| Experience | Full-screen map plus a **day-by-day story** (Day 1 → 47) with diary text, stats and photos. The camera flies along the coast. |
+| Base map | **MapLibre GL**, a muted custom vector style, **hillshade and 3D terrain** |
+| Tiles | [OpenFreeMap](https://openfreemap.org) vector tiles (free, no key) and AWS/Mapterhorn Terrarium DEM tiles (free, no key). MapTiler (with a key) is the fallback if quality or limits disappoint. |
+| Extras | Elevation profile, journey stats, animated route draw, photo lightbox |
+| Stack | **Python (uv)** data pipeline producing static JSON/GeoJSON, read by a **Vite + TypeScript** frontend, deployed by a **GitHub Action** to Pages |
+| Privacy | Publish as-is: full traces, diary text, photos |
+
+## Repository layout (target)
+
+```
+data/raw/            # Strava export (gitignored)
+data/photos/         # original phone JPEGs (gitignored)
+src/swcp/            # Python pipeline (CLI: `uv run swcp ...`)
+  tracks.py          #   FIT → cleaned, merged, simplified day tracks
+  photos.py          #   EXIF → geolocated, resized web images
+  build.py           #   writes everything into web/public/data
+web/                 # Vite + TS app
+  public/data/       # generated, committed: days.geojson, days.json, profile.json, photos.json
+  public/photos/     # generated, committed: resized WebP (thumb + large)
+  src/
+.github/workflows/pages.yml
+```
+
+Raw data stays local. Only processed, web-sized output is committed. Size budget: Pages allows about 1 GB, and we aim for under 200 MB.
+
+---
+
+## Phases
+
+Each phase ends with something visible to check before moving on.
+
+### Phase 0: Housekeeping ✅
+- [x] `data/`, `web/node_modules`, `web/dist` gitignored.
+- [x] Python deps through uv: `fitdecode`, `numpy`, `shapely`, `pyproj`, `Pillow`, `pyyaml`.
+- [x] CLI: `uv run swcp tracks` (later: `photos`, `build`).
+- [x] Initial commit.
+
+### Phase 1: Track pipeline ✅
+`uv run swcp tracks` (~35 s) reads the Strava zip directly and writes `web/public/data/`:
+
+| File | Contents | Size |
+|---|---|---|
+| `route.geojson` | One LineString per segment, `{day, kind: walk/ferry/gap, seq}`, DP-simplified at 5 m | 360 KB |
+| `days.json` | Per day: date, diary text, Strava stats, our stats, start/end, bearing, bbox, km range | 32 KB |
+| `profile.json` | Elevation, lon, lat every 100 m of walked distance, plus day km ranges | 255 KB |
+| `stats.json` | Totals, rest days, highest point, longest and hilliest day | <1 KB |
+
+Findings:
+- Distances agree with Strava within about 1% per day (1,132.6 vs 1,132.2 km total).
+- **Ascent from the barometric track comes to 28.4 km, against Strava's 36.8 km.** Strava corrects with a DEM. **Show the Strava figures in the UI**; ours drive the profile shape only.
+- Gaps (watch paused) drawn dashed: Day 3 has a 14 km transfer between the parts (Lulworth ranges?), Day 10 the Exmouth→Starcross ferry, Day 22 St Mawes→Falmouth.
+- Ferries detected by speed: Cremyll (Day 16) and Rock→Padstow (Day 35). The short crossings (Dart, Salcombe, Fowey, Helford…) were slow enough to read as walking, so they draw as solid lines over the water. They could be hand-flagged later.
+- GPS dropouts under 600 m are folded into walking.
+- Rest days: 24 Jun, 10 Jul, 21 Jul.
+
+TODO, carried forward:
+- [ ] Start/end place names per day (e.g. "South Haven Point → Swanage"), from hand-written `content/days.yaml`, possibly seeded by reverse geocoding.
+
+### Phase 2: Frontend skeleton
+- [ ] `web/` Vite + TS scaffold, with `maplibre-gl`.
+- [ ] Load OpenFreeMap style, add Terrarium DEM source → `hillshade` layer and `terrain` (exaggeration ~1.3).
+- [ ] Draw the route from `days.geojson`, fit it to the bounds of the SW peninsula.
+- [ ] Check: the whole route on a 3D map runs locally (`npm run dev`).
+
+### Phase 3: Design pass (make it *beautiful*)
+- [ ] Custom style: muted land (warm off-white/sage), soft deep sea with subtle depth, minimal labels (towns, headlands, bays only), roads quieted.
+- [ ] Route: glowing line (wide soft casing plus a crisp core). Optionally colour it by day or along a gradient from start to finish. Walked days look strong; ferries are dashed.
+- [ ] Typography: an editorial serif for headings with a clean sans for UI (Google Fonts).
+- [ ] Day start/end markers, plus start and finish monuments (South Haven Point, Minehead).
+- [ ] Light sky/fog for the 3D horizon.
+- [ ] Check: screenshot review, then iterate until it feels right.
+
+### Phase 4: Story mode
+- [ ] Layout: map full-bleed. Story panel on the left (desktop) or a draggable bottom sheet (mobile).
+- [ ] Intro card (title, dates, headline stats), then one section per day, then a finale ("I made it!!").
+- [ ] Scroll-driven (IntersectionObserver): the active day triggers `flyTo`/`fitBounds` with pitch and bearing that follow the coastline, highlights that day, and dims the others.
+- [ ] Animated route draw: the line progressively reveals up to the current day (and animates within the day on entry). A "Play journey" button runs a timed fly-through.
+- [ ] Day picker / timeline scrubber to jump straight to any day. Deep links (`#day-23`).
+- [ ] Rest days shown as small interstitials.
+- [ ] Check: scroll Day 1 → 47 end to end on desktop and phone.
+
+### Phase 5: Elevation profile and stats
+- [ ] A lightweight custom SVG/canvas profile (no heavy chart lib) for the whole walk with day bands. Zoomed to the active day in story mode.
+- [ ] Hovering the profile moves a marker along the route on the map (and the reverse).
+- [ ] Stats overview: total km and ascent, days, per-day small multiples or bars, "equivalent to climbing Everest ×4.2" style fun facts.
+- [ ] Check: hover sync works; numbers sanity-checked.
+
+### Phase 6: Photos (once photos are in `data/photos/`)
+- Source: Google Photos album download `data/raw/photos/South West Coast Path 2026-1-001.zip`. It holds 416 JPGs and 23 MP4s, all original resolution from a Samsung S20 (SM-G981B). Read straight from the zip.
+  - Only **128 of 416 have GPS**. All have `DateTimeOriginal` and `OffsetTimeOriginal`.
+  - **Trust `OffsetTimeOriginal`**: 13 photos say `+02:00`, and that is correct (with it, they match the track to within 4–6 m).
+  - Time-matching against the watch track was tested on photos that have GPS: **median error 12 m**. 324 of 416 photos fall within 2 min of a track point. The other 92 were taken off-walk (evenings, rest days).
+  - A handful of photos have GPS that disagrees with the track by 1–16 km at that moment. That is probably a stale fix from the phone.
+- [ ] Read EXIF: GPS lat/lon, `DateTimeOriginal` and `OffsetTimeOriginal`, orientation.
+- [ ] Position priority: (1) **time-match to the track** when within 2 min of a track point; (2) photo GPS; (3) unplaced. Unplaced photos go in the day panel/gallery only, or are dropped. Log disagreements over 300 m between the two methods for review.
+- [ ] `overrides.yaml`: manually set a location, assign a day, or hide individual photos.
+- [ ] Assign each photo to a day and a distance along the route.
+- [ ] Generate WebP: thumbnail (~400 px) and large (~2048 px). Strip EXIF and keep only what we need in `photos.json` (id, lat, lon, time, day, w/h, optional caption).
+- [ ] Optional `captions.yaml` for hand-written captions or favourites.
+- [ ] Map: round photo thumbnails as markers, clustered at low zoom. They appear per day in story mode.
+- [ ] Lightbox (PhotoSwipe): swipe in trip order; each photo shows its day and a "show on map" action.
+- [ ] Check: photos appear in the right places; repo size within budget.
+
+### Phase 7: Polish
+- [ ] Loading state / intro animation; graceful fallback if WebGL or terrain fails.
+- [ ] Mobile performance (terrain off or reduced on low-end devices), `prefers-reduced-motion`.
+- [ ] Keyboard navigation (←/→ between days), accessible contrast.
+- [ ] Attribution (OpenFreeMap/OSM, terrain data) shown neatly.
+- [ ] Favicon, social/OG image of the route.
+
+### Phase 8: Deploy
+- [ ] GitHub repo, then a `pages.yml` workflow that builds `web/` and deploys `dist/` (generated data is committed, so CI needs no Python or raw data).
+- [ ] Set Vite `base` for the repo path (`/swcp/`), or set up a custom domain later.
+- [ ] Check: the live site works on desktop and phone.
+
+---
+
+## Open items / to decide later
+- Site title and any intro text I want to write.
+- Route colouring: a single accent colour, or a gradient by day?
+- Include the 23 album videos (MP4s, timestamped so they can be placed)? Probably skip for v1; maybe add a few as short clips later.
+- Is the album split across more zips (`…-1-002.zip`)? The first is exactly ~2.0 GB, which is Google's split size.
+- Should the "official" SWCP route (OSM relation) show faintly underneath for context?
