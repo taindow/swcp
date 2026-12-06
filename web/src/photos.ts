@@ -1,5 +1,5 @@
 // Photos: a strip per day in the story; clicking one flies to its spot and opens a
-// speech-bubble popup. On the map only the current day's photos show, as tiny dots on the
+// speech-bubble popup. On the map only the current day's photos show, as small camera pins on the
 // route (nothing in the overview), so the route stays the focus. Also a viewer (PhotoSwipe) in trip order. The viewer is a framed
 // box over the map, beside the story panel (above the sheet on phones), not full screen.
 
@@ -13,6 +13,7 @@ const BASE = import.meta.env.BASE_URL;
 export const thumbUrl = (p: PhotoRecord) => `${BASE}photos/thumb/${p.id}.webp`;
 const largeUrl = (p: PhotoRecord) => `${BASE}photos/large/${p.id}.webp`;
 const LARGE_PX = 1920;
+const CAMERA = `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M9.2 4.5a1.5 1.5 0 0 0-1.3.8L7.2 6.6H5A2.5 2.5 0 0 0 2.5 9.1v8.4A2.5 2.5 0 0 0 5 20h14a2.5 2.5 0 0 0 2.5-2.5V9.1A2.5 2.5 0 0 0 19 6.6h-2.2l-.7-1.3a1.5 1.5 0 0 0-1.3-.8Zm2.8 4.4a4.3 4.3 0 1 1 0 8.6 4.3 4.3 0 0 1 0-8.6Zm0 2a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Z"/></svg>`;
 const when = (p: PhotoRecord) => {
   const d = new Date(p.time);
   const date = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" });
@@ -33,7 +34,7 @@ export class Photos {
     readonly photos: PhotoRecord[],
   ) {}
 
-  /** Story: show the selected day's photos as dots on the route (0 = none). */
+  /** Story: show the selected day's photos as camera pins on the route (0 = none). */
   setActiveDay(day: number) {
     if (day === this.activeDay) return;
     this.activeDay = day;
@@ -43,13 +44,14 @@ export class Photos {
       if (p.day !== day || p.lon === undefined || p.lat === undefined) return;
       const el = document.createElement("button");
       el.type = "button";
-      el.className = "photo-dot";
+      el.className = "photo-pin";
+      el.innerHTML = `<i>${CAMERA}</i>`;
       el.setAttribute("aria-label", `Photo, ${when(p)}`);
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         this.showPopup(i);
       });
-      this.markers.push(new Marker({ element: el, anchor: "center" }).setLngLat([p.lon, p.lat]).addTo(this.map));
+      this.markers.push(new Marker({ element: el, anchor: "bottom" }).setLngLat([p.lon, p.lat]).addTo(this.map));
     });
   }
 

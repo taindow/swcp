@@ -453,35 +453,50 @@ body {
   object-fit: cover;
 }
 
-/* Photo dots: only the current day's, small cream dots on the route. The ::before gives
-   a bigger tap target without a bigger dot. */
-.photo-dot {
+/* Photo pins: an orange teardrop with a cream rim, tip at the photo's spot. */
+.photo-pin {
   position: relative;
-  width: 9px;
-  height: 9px;
+  width: 28px;
+  height: 34px;
   padding: 0;
-  border: 1.5px solid var(--accent);
-  border-radius: 50%;
-  background: #fffaf3;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  border: 0;
+  background: none;
+  color: #fff;
   cursor: pointer;
-  animation: dot-in 400ms ease-out both;
-  transition: transform 150ms;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35));
+  transform-origin: 50% 100%;
+  animation: pin-in 350ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  transition: transform 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-.photo-dot::before {
-  content: "";
+.photo-pin i {
   position: absolute;
-  inset: -9px;
-  border-radius: 50%;
+  top: 1px;
+  left: 2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #fffaf3;
+  border-radius: 50% 50% 50% 0;
+  background: var(--accent);
+  transform: rotate(-45deg);
+  box-sizing: border-box;
+  transition: background 160ms;
 }
-.photo-dot:hover {
-  transform: scale(1.6);
+.photo-pin i svg {
+  transform: rotate(45deg);
+}
+.photo-pin:hover {
+  transform: translateY(-2px) scale(1.12);
   z-index: 2;
 }
-@keyframes dot-in {
+.photo-pin:hover i {
+  background: #b23f1f;
+}
+@keyframes pin-in {
   from {
     opacity: 0;
-    transform: scale(0.3);
+    transform: translateY(-6px) scale(0.6);
   }
 }
 
