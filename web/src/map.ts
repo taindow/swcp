@@ -123,6 +123,8 @@ export async function createMap(container: string): Promise<Map> {
     // for sharing a precise view, and keeps updating while you pan.
     hash: location.hash.startsWith("#map=") ? "map" : false,
     fadeDuration: 200,
+    // 3x phone screens draw 2.25x the pixels of 2x for little visible gain.
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   });
 
   map.addControl(new AttributionControl({ compact: true }), "bottom-right");

@@ -4,7 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>South West Coast Path · 2026</title>
+    <meta name="description" content="Walking the South West Coast Path, Poole to Minehead, 13 June to 1 August 2026: the route day by day on a 3D map, with the stories and photos from the way." />
+    <meta name="theme-color" content="#f1ece1" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="South West Coast Path · 2026" />
+    <meta property="og:description" content="Poole to Minehead on foot, 13 June to 1 August 2026: day by day on a 3D map, with stories and photos." />
+    <meta property="og:image" content="/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -13,6 +23,15 @@
     />
   </head>
   <body>
+    <div id="loader" class="loader" role="status">
+      <div>
+        <svg viewBox="8 22 48 26" aria-hidden="true">
+          <path d="M10 44c6-2 8-8 14-9s8 4 13 2 6-10 11-12 6 1 6 1" pathLength="100" fill="none" stroke="#d24e2a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <h1>South West Coast Path</h1>
+        <p class="loader-msg">Poole to Minehead · loading the map …</p>
+      </div>
+    </div>
     <div id="map"></div>
     <div class="vignette" aria-hidden="true"></div>
     <aside id="story" class="story" hidden>

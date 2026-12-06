@@ -142,11 +142,11 @@ Decision: no elevation chart. A floating card took too much map, and inside the 
 - [x] Owner: run `uv run swcp pick`, then `uv run swcp photos`, then commit `web/public/photos/` (published images are committed only after picking, to keep deleted duplicates out of git history).
 
 ### Phase 7: Polish
-- [ ] Loading state / intro animation; graceful fallback if WebGL or terrain fails.
-- [ ] Mobile performance (terrain off or reduced on low-end devices), `prefers-reduced-motion`.
-- [ ] Keyboard navigation (←/→ between days), accessible contrast.
-- [ ] Attribution (OpenFreeMap/OSM, terrain data) shown neatly.
-- [ ] Favicon, social/OG image of the route.
+- [x] Loading screen (paper, title, the route line drawing itself) that lifts once the first view has drawn (5 s at most); friendly messages instead of a blank page if WebGL is off, the data fails to load or the GL context is lost.
+- [x] Performance: pixel ratio capped at 2 (3x phones drew 2.25x the pixels); 3D terrain only while tilted (already). `prefers-reduced-motion`: no fly-overs (jumps instead), no loader/pin animations.
+- [x] Keyboard: ←/→ and j/k between days (already); visible focus rings. Contrast: small orange text uses a deeper `--accent-ink` (#b8411f, 5:1 on paper; the route keeps #d24e2a); muted text is 4.5:1.
+- [x] Attribution: compact ⓘ bottom-right (already), lists OpenFreeMap/OSM, imagery, Mapterhorn/terrain tiles.
+- [x] Favicon (route squiggle), apple-touch-icon, meta description, theme colour, Open Graph/Twitter card with `og.jpg` (route on satellite with the title). **Phase 8:** `og:image` must become an absolute URL once the Pages address is known.
 
 ### Phase 8: Deploy (prepared locally; **the owner pushes manually**, see CLAUDE.md)
 - [ ] Prepare locally: a `pages.yml` workflow that builds `web/` and deploys `dist/` (generated data is committed, so CI needs no Python or raw data).
