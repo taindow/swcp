@@ -1,5 +1,6 @@
 // Photos: round thumbnails on the map (grouped into numbered bubbles when zoomed out), a
-// strip per day in the story, and a full-screen viewer (PhotoSwipe) in trip order.
+// strip per day in the story, and a viewer (PhotoSwipe) in trip order. The viewer is a framed
+// box over the map, beside the story panel (above the sheet on phones), not full screen.
 
 import PhotoSwipe from "photoswipe";
 import "photoswipe/style.css";
@@ -106,9 +107,46 @@ export class Photos {
     this.map.easeTo({ center: at, zoom: Math.max(zoom, this.map.getZoom() + 1), duration: 800 });
   }
 
-  /** Full-screen viewer at photo `index`, swiping through every photo in trip order. */
+  /** Where the viewer box goes: the map area beside the story panel, capped to a sensible size. */
+  private boxRect() {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const story = document.getElementById("story");
+    const r = story && !story.hidden ? story.getBoundingClientRect() : null;
+    let area: { l: number; t: number; r: number; b: number };
+    const phone = window.matchMedia("(max-width: 720px)").matches;
+    if (phone) {
+      area = { l: 8, t: 8, r: W - 8, b: (r ? r.top : H) - 8 };
+    } else {
+      area = { l: (r ? r.right : 0) + 24, t: 24, r: W - 64, b: H - 24 }; // clear of the map controls
+    }
+    // On desktop leave a frame of map showing around the box.
+    const fill = phone ? 1 : 0.88;
+    const w = Math.min((area.r - area.l) * fill, 1200);
+    const h = Math.min((area.b - area.t) * fill, 860);
+    const box = { l: area.l + (area.r - area.l - w) / 2, t: area.t + (area.b - area.t - h) / 2, w, h };
+    const root = document.documentElement.style;
+    root.setProperty("--box-l", `${box.l}px`);
+    root.setProperty("--box-t", `${box.t}px`);
+    root.setProperty("--box-w", `${box.w}px`);
+    root.setProperty("--box-h", `${box.h}px`);
+    return box;
+  }
+
+  /** Viewer at photo `index`, swiping through every photo in trip order. */
   open(index: number) {
+    this.boxRect();
+    const backdrop = document.createElement("div");
+    backdrop.className = "photo-backdrop";
+    document.body.append(backdrop);
     const pswp = new PhotoSwipe({
+      mainClass: "swcp-box",
+      // PhotoSwipe sizes photos to the viewport; give it the box instead (recomputed on resize).
+      getViewportSizeFn: () => {
+        const b = this.boxRect();
+        return { x: b.w, y: b.h };
+      },
+      bgClickAction: "close",
       dataSource: this.photos.map((p) => {
         const s = Math.min(1, LARGE_PX / Math.max(p.w, p.h));
         return { src: largeUrl(p), msrc: thumbUrl(p), width: Math.round(p.w * s), height: Math.round(p.h * s), alt: "" };
@@ -117,8 +155,11 @@ export class Photos {
       bgOpacity: 0.94,
       showHideAnimationType: "fade",
       wheelToZoom: true,
-      padding: { top: 40, bottom: 76, left: 16, right: 16 },
+      padding: { top: 52, bottom: 64, left: 12, right: 12 },
     });
+    backdrop.addEventListener("click", () => pswp.close());
+    pswp.on("close", () => backdrop.classList.add("is-closing"));
+    pswp.on("destroy", () => backdrop.remove());
     pswp.on("uiRegister", () => {
       pswp.ui!.registerElement({
         name: "swcp-caption",

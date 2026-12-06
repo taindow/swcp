@@ -494,6 +494,41 @@ body {
   transform: scale(0.8);
 }
 
+/* The viewer as a framed box (position set from photos.ts), with the page dimmed around it. */
+.pswp.swcp-box {
+  --pswp-bg: #1b1814;
+  inset: auto;
+  left: var(--box-l);
+  top: var(--box-t);
+  width: var(--box-w);
+  height: var(--box-h);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 0.2),
+    0 20px 60px rgb(0 0 0 / 0.35);
+}
+.photo-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99999; /* just under PhotoSwipe */
+  background: rgb(30 24 16 / 0.28);
+  animation: fade-in 250ms both;
+}
+.photo-backdrop.is-closing {
+  animation: fade-out 250ms both;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /* PhotoSwipe "show on map" button: match the built-in icons */
 .pswp__button--swcp-map {
   display: grid;
@@ -510,7 +545,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 14px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: 14px 20px 14px;
   background: linear-gradient(transparent, rgb(0 0 0 / 0.55));
   color: #f4efe6;
   font-family: var(--sans);
