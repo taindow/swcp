@@ -159,13 +159,15 @@ export class Photos {
       .setLngLat([p.lon, p.lat])
       .setDOMContent(el)
       .addTo(this.map);
-    el.style.setProperty("--pop-w", portrait ? "220px" : "300px");
+    el.style.setProperty("--pop-w", portrait ? "240px" : "300px");
   }
 
   private async expand(clusterId: number, at: [number, number], first: number) {
     const src = this.map.getSource("photos") as GeoJSONSource;
     const zoom = await src.getClusterExpansionZoom(clusterId);
-    if (zoom > 15) return this.open(first); // can't split further: just show them
+    // Photos taken at the same spot never split apart: show the first in the popup instead
+    // (‹ › steps through the rest).
+    if (zoom > 15 || zoom <= this.map.getZoom()) return this.showPopup(first);
     this.map.easeTo({ center: at, zoom: Math.max(zoom, this.map.getZoom() + 1), duration: 800 });
   }
 
