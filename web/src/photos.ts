@@ -4,7 +4,7 @@
 
 import PhotoSwipe from "photoswipe";
 import "photoswipe/style.css";
-import { Marker, type GeoJSONSource, type Map } from "maplibre-gl";
+import { Marker, Popup, type GeoJSONSource, type Map } from "maplibre-gl";
 
 import type { PhotoRecord } from "./data";
 
@@ -27,6 +27,7 @@ export class Photos {
   private markers = new globalThis.Map<string, { marker: Marker; day: number }>();
   private frame = 0;
   private activeDay = 0;
+  private popup?: Popup;
 
   constructor(
     private map: Map,
@@ -83,7 +84,7 @@ export class Photos {
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         if (props.cluster) this.expand(props.cluster_id!, (f.geometry as GeoJSON.Point).coordinates as [number, number], idx);
-        else this.open(idx);
+        else this.showPopup(idx);
       });
       const marker = new Marker({ element: el, anchor: "center" })
         .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
@@ -98,6 +99,60 @@ export class Photos {
         this.markers.delete(key);
       }
     }
+  }
+
+  /** Placed photos from the same day, in time order (for stepping in the popup). */
+  private dayPlaced(day: number) {
+    return this.photos.map((p, i) => [p, i] as const).filter(([p]) => p.day === day && p.lon !== undefined).map(([, i]) => i);
+  }
+
+  /** A speech-bubble popup on the map with the photo a little larger; click it to enlarge. */
+  showPopup(index: number) {
+    const p = this.photos[index];
+    if (p.lon === undefined || p.lat === undefined) return this.open(index);
+    const siblings = this.dayPlaced(p.day);
+    const k = siblings.indexOf(index);
+    const portrait = p.h > p.w;
+    const el = document.createElement("div");
+    el.className = "photo-pop";
+    el.innerHTML = `
+      <button type="button" class="pop-img" title="Enlarge" style="aspect-ratio:${p.w}/${p.h}">
+        <img src="${thumbUrl(p)}" alt="">
+      </button>
+      <div class="pop-bar">
+        <button type="button" class="pop-step" data-step="-1" title="Previous photo this day" ${k <= 0 ? "disabled" : ""}>‹</button>
+        <p><b>Day ${p.day}</b> · ${when(p)}${p.caption ? `<br><span>${esc(p.caption)}</span>` : ""}</p>
+        <button type="button" class="pop-step" data-step="1" title="Next photo this day" ${k >= siblings.length - 1 ? "disabled" : ""}>›</button>
+        <button type="button" class="pop-enlarge" title="Enlarge">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>
+        </button>
+      </div>`;
+    // Sharper image once the large version has loaded.
+    const big = new Image();
+    big.onload = () => (el.querySelector("img")!.src = big.src);
+    big.src = largeUrl(p);
+    el.querySelector(".pop-img")!.addEventListener("click", () => this.open(index));
+    el.querySelector(".pop-enlarge")!.addEventListener("click", () => this.open(index));
+    for (const b of el.querySelectorAll<HTMLButtonElement>(".pop-step")) {
+      b.addEventListener("click", () => {
+        const next = siblings[k + Number(b.dataset.step)];
+        if (next === undefined) return;
+        this.showPopup(next);
+        const q = this.photos[next];
+        // Keep it on screen.
+        const pt = this.map.project([q.lon!, q.lat!]);
+        const c = this.map.getContainer();
+        if (pt.x < 80 || pt.y < 200 || pt.x > c.clientWidth - 80 || pt.y > c.clientHeight - 40) {
+          this.map.easeTo({ center: [q.lon!, q.lat!], duration: 600 });
+        }
+      });
+    }
+    this.popup?.remove();
+    this.popup = new Popup({ className: "photo-popup", offset: 26, maxWidth: "none", closeButton: true, focusAfterOpen: false })
+      .setLngLat([p.lon, p.lat])
+      .setDOMContent(el)
+      .addTo(this.map);
+    el.style.setProperty("--pop-w", portrait ? "220px" : "300px");
   }
 
   private async expand(clusterId: number, at: [number, number], first: number) {
@@ -135,6 +190,7 @@ export class Photos {
 
   /** Viewer at photo `index`, swiping through every photo in trip order. */
   open(index: number) {
+    this.popup?.remove();
     this.boxRect();
     const backdrop = document.createElement("div");
     backdrop.className = "photo-backdrop";
