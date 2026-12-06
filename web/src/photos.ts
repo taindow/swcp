@@ -85,14 +85,15 @@ export class Photos {
       const el = document.createElement("button");
       el.type = "button";
       el.className = props.cluster ? "photo-pin is-group" : "photo-pin";
-      el.innerHTML = `${CAMERA}${props.cluster ? `<span>${props.point_count}</span>` : ""}`;
+      el.innerHTML = props.cluster ? `${CAMERA}<span>${props.point_count}</span>` : `<i>${CAMERA}</i>`;
       el.setAttribute("aria-label", props.cluster ? `${props.point_count} photos` : `Photo, ${when(photo)}`);
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         if (props.cluster) this.expand(props.cluster_id!, (f.geometry as GeoJSON.Point).coordinates as [number, number], idx);
         else this.showPopup(idx);
       });
-      const marker = new Marker({ element: el, anchor: "center" })
+      // Single pins point at the spot (teardrop tip at the bottom); groups sit centred.
+      const marker = new Marker({ element: el, anchor: props.cluster ? "center" : "bottom" })
         .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
         .addTo(this.map);
       const day = photo.day;
