@@ -73,8 +73,8 @@ const SKY: SkySpecification = {
   "horizon-color": "#efe9dd",
   "fog-color": PALETTE.land,
   "sky-horizon-blend": 0.7,
-  "horizon-fog-blend": 0.6,
-  "fog-ground-blend": 0.25,
+  "horizon-fog-blend": 0.35,
+  "fog-ground-blend": 0.08,
   "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 10, 1, 12, 0],
 };
 
@@ -84,7 +84,7 @@ const SKY_SATELLITE: SkySpecification = {
   "sky-color": "#a9c4d4",
   "horizon-color": "#dfe6ea",
   "fog-color": "#c9d5da",
-  "fog-ground-blend": 0.4,
+  "fog-ground-blend": 0.12,
 };
 
 /** One colour for the whole walk. */

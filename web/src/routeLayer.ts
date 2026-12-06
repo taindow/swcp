@@ -18,7 +18,9 @@ import type { Route } from "./data";
 import { haversineM } from "./geo";
 
 const DENSIFY_M = 20; // max vertex spacing, so the line can follow the ground between GPS points
-const LIFT_M = 2.5; // metres above the (exaggerated) surface
+const MIN_LIFT_M = 2; // metres above the (exaggerated) surface, close in…
+const LIFT_PX = 1.5; // …growing to this many screen pixels' worth of height when zoomed out,
+// so the line clears the coarser terrain mesh MapLibre draws at low zoom.
 
 type RGBA = [number, number, number, number];
 const hex = (h: string, a = 1): RGBA => [
@@ -49,29 +51,40 @@ precision highp float;
 uniform mat4 u_matrix;      // MapLibre mercator→clip matrix, pre-translated to the origin (see render)
 uniform vec2 u_viewport;    // drawing buffer size, device px
 uniform float u_halfWidth;  // device px
-uniform float u_disc;       // 0 = segment quads, 1 = vertex discs
-uniform vec2 u_fade;        // eye-distance range over which the line fades out (like the terrain fog)
+uniform float u_mode;       // 0 = segment quads, 1 = vertex discs, 2 = full-screen mask quad
+uniform float u_lift;       // height above the sampled ground, mercator z units (zoom-dependent)
 uniform float u_depthBias;  // NDC nudge toward the camera so the line wins near-ties with the terrain
+uniform float u_refW;       // clip-space w at the screen centre; farther vertices taper the width
 in vec3 a_a;                // segment start (or disc centre), relative to origin
 in vec3 a_b;                // segment end (unused for discs)
 in vec2 a_ext;              // segments: (t ∈ {0,1}, side ∈ {-1,1}); discs: corner ∈ [-1,1]²
 out vec2 v_px;              // offset from the centreline, device px
-out float v_fade;
+out float v_hw;             // tapered half width, device px
 
 void main() {
-  vec4 ca = u_matrix * vec4(a_a, 1.0);
-  vec4 cb = u_matrix * vec4(a_b, 1.0);
-  if (ca.w <= 0.0 || (u_disc < 0.5 && cb.w <= 0.0)) {  // behind the camera: drop it
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (u_mode > 1.5) {  // full-screen quad exactly on the far plane (terrain mask)
+    gl_Position = vec4(a_ext, 1.0, 1.0);
     v_px = vec2(0.0);
-    v_fade = 0.0;
+    v_hw = 1e6;
     return;
   }
+  vec3 lift = vec3(0.0, 0.0, u_lift);
+  vec4 ca = u_matrix * vec4(a_a + lift, 1.0);
+  vec4 cb = u_matrix * vec4(a_b + lift, 1.0);
+  if (ca.w <= 0.0 || (u_mode < 0.5 && cb.w <= 0.0)) {  // behind the camera: drop it
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    v_px = vec2(0.0);
+    v_hw = 0.0;
+    return;
+  }
+  // Gentle perspective taper: full width at (or nearer than) the screen centre, thinning to
+  // 40% far away, so the distant coast reads as a line, not a stripe along the horizon.
+  float hw = u_halfWidth * clamp(u_refW / max(mix(ca.w, cb.w, a_ext.x * (1.0 - u_mode)), 1e-6), 0.4, 1.0);
   vec4 p;
   vec2 off;
-  if (u_disc > 0.5) {
+  if (u_mode > 0.5) {
     p = ca;
-    off = a_ext * (u_halfWidth + 1.0);
+    off = a_ext * (hw + 1.0);
     v_px = off;
   } else {
     vec2 sa = ca.xy / ca.w * u_viewport;
@@ -81,12 +94,12 @@ void main() {
     dir = len > 1e-6 ? dir / len : vec2(1.0, 0.0);
     vec2 normal = vec2(-dir.y, dir.x);
     p = mix(ca, cb, a_ext.x);
-    off = normal * a_ext.y * (u_halfWidth + 1.0);
-    v_px = vec2(a_ext.y * (u_halfWidth + 1.0), 0.0);
+    off = normal * a_ext.y * (hw + 1.0);
+    v_px = vec2(a_ext.y * (hw + 1.0), 0.0);
   }
   // Extrude in clip space: device px → NDC (×2/viewport), scaled by w to undo the divide.
+  v_hw = hw;
   p.xy += off * 2.0 / u_viewport * p.w;
-  v_fade = 1.0 - smoothstep(u_fade.x, u_fade.y, p.w);
   p.z -= u_depthBias * p.w;
   gl_Position = p;
 }`;
@@ -94,18 +107,17 @@ void main() {
 const FS = `#version 300 es
 precision highp float;
 uniform vec4 u_color;       // straight (non-premultiplied) RGBA
-uniform float u_halfWidth;
 uniform float u_soft;       // 1 = glow falloff, 0 = solid with antialiased edge
 in vec2 v_px;
-in float v_fade;
+in float v_hw;
 out vec4 fragColor;
 
 void main() {
   float d = length(v_px);
   float a = u_soft > 0.5
-    ? pow(1.0 - smoothstep(0.0, u_halfWidth, d), 1.6)
-    : 1.0 - smoothstep(u_halfWidth - 1.0, u_halfWidth + 0.5, d);
-  a *= u_color.a * v_fade;
+    ? pow(1.0 - smoothstep(0.0, v_hw, d), 1.6)
+    : 1.0 - smoothstep(v_hw - 1.0, v_hw + 0.5, d);
+  a *= u_color.a;
   if (a <= 0.0) discard;
   fragColor = vec4(u_color.rgb * a, a);   // MapLibre blends premultiplied
 }`;
@@ -298,7 +310,7 @@ export class RouteLayer implements CustomLayerInterface {
         if (hasTerrain) {
           // Terrain tiles are only loaded around the view; keep older samples elsewhere.
           if (x < w - pad || x > e + pad || y < s - pad || y > n + pad) continue;
-          z = (map.queryTerrainElevation([x, y]) ?? 0) + LIFT_M;
+          z = map.queryTerrainElevation([x, y]) ?? 0;
         }
         if (p.z[i] !== z) {
           p.z[i] = z;
@@ -330,15 +342,21 @@ export class RouteLayer implements CustomLayerInterface {
     gl.useProgram(prog);
     gl.uniformMatrix4fv(gl.getUniformLocation(prog, "u_matrix"), false, mvp);
     gl.uniform2f(gl.getUniformLocation(prog, "u_viewport"), gl.drawingBufferWidth, gl.drawingBufferHeight);
-    // Fade with distance like the terrain does, so far-off route never floats past the
-    // horizon where MapLibre stops drawing terrain. Flat views have no fog: never fade.
     const tilted = !!this.map.getTerrain();
-    gl.uniform2f(
-      gl.getUniformLocation(prog, "u_fade"),
-      tilted ? options.farZ * 0.35 : 1e30,
-      tilted ? options.farZ * 0.6 : 2e30,
-    );
-    gl.uniform1f(gl.getUniformLocation(prog, "u_depthBias"), tilted ? 0.0015 : 0);
+    // Lift ≈ LIFT_PX screen pixels of ground distance at the current zoom (never below MIN_LIFT_M).
+    const lat = this.map.getCenter().lat;
+    const metresPerPx = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** this.map.getZoom());
+    const liftM = tilted ? Math.max(MIN_LIFT_M, metresPerPx * LIFT_PX) : 0;
+    gl.uniform1f(gl.getUniformLocation(prog, "u_lift"), liftM * this.origin.meterInMercatorCoordinateUnits());
+    gl.uniform1f(gl.getUniformLocation(prog, "u_depthBias"), tilted ? 0.0008 : 0);
+    const c = this.map.getCenter();
+    const cm = MercatorCoordinate.fromLngLat(c, tilted ? (this.map.queryTerrainElevation(c) ?? 0) : 0);
+    const refW = mvp[3] * (cm.x - o.x) + mvp[7] * (cm.y - o.y) + mvp[11] * (cm.z - o.z) + mvp[15];
+    gl.uniform1f(gl.getUniformLocation(prog, "u_refW"), refW);
+    const uMode = gl.getUniformLocation(prog, "u_mode");
+    const uHalf = gl.getUniformLocation(prog, "u_halfWidth");
+    const uColor = gl.getUniformLocation(prog, "u_color");
+    const uSoft = gl.getUniformLocation(prog, "u_soft");
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -346,21 +364,42 @@ export class RouteLayer implements CustomLayerInterface {
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
+    // Note: don't touch gl.depthRange: MapLibre assigns this layer its own depth slice.
 
-    const uHalf = gl.getUniformLocation(prog, "u_halfWidth");
-    const uColor = gl.getUniformLocation(prog, "u_color");
-    const uSoft = gl.getUniformLocation(prog, "u_soft");
-    const uDisc = gl.getUniformLocation(prog, "u_disc");
+    if (tilted) {
+      // Terrain mask: mark (stencil = 1) every pixel where something nearer than the far
+      // plane was drawn, i.e. terrain, not sky. The line is then drawn only there, so far-off
+      // route beyond where MapLibre stops drawing terrain never floats against the sky.
+      // (MapLibre marks GL state dirty after custom layers, so changing it here is safe.)
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilMask(0xff);
+      gl.clearStencil(0);
+      gl.clear(gl.STENCIL_BUFFER_BIT);
+      gl.stencilFunc(gl.ALWAYS, 1, 0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+      gl.colorMask(false, false, false, false);
+      gl.depthFunc(gl.GREATER);
+      gl.uniform1f(uMode, 2);
+      gl.bindVertexArray(this.discVao!);
+      gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 0); // first disc quad = corners ±1
+      gl.colorMask(true, true, true, true);
+      gl.depthFunc(gl.LEQUAL);
+      gl.stencilFunc(gl.EQUAL, 1, 0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    } else {
+      gl.disable(gl.STENCIL_TEST);
+    }
+
 
     const pass = (half: number, color: RGBA, soft: boolean, discs: boolean) => {
       gl.uniform1f(uHalf, half * dpr);
       gl.uniform4fv(uColor, color);
       gl.uniform1f(uSoft, soft ? 1 : 0);
-      gl.uniform1f(uDisc, 0);
+      gl.uniform1f(uMode, 0);
       gl.bindVertexArray(this.segVao!);
       gl.drawElements(gl.TRIANGLES, this.segCount, gl.UNSIGNED_INT, 0);
       if (discs) {
-        gl.uniform1f(uDisc, 1);
+        gl.uniform1f(uMode, 1);
         gl.bindVertexArray(this.discVao!);
         gl.drawElements(gl.TRIANGLES, this.discCount, gl.UNSIGNED_INT, 0);
       }
@@ -369,5 +408,6 @@ export class RouteLayer implements CustomLayerInterface {
     pass(w.casing / 2, this.colors.casing, false, true);
     pass(w.core / 2, this.colors.core, false, true);
     gl.bindVertexArray(null);
+    if (tilted) gl.disable(gl.STENCIL_TEST);
   }
 }
