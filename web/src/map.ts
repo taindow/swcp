@@ -61,11 +61,20 @@ function applySatelliteLook(map: Map, on: boolean) {
   map.setPaintProperty("water", "fill-color", on ? "#2c5462" : PALETTE.water);
   map.setPaintProperty("water", "fill-opacity", on ? 0.5 : 1);
   map.setLayoutProperty("bathymetry", "visibility", on ? "none" : "visible");
+  // Imagery still loading in the distance (mid-flight) shows this instead of cream paper.
+  map.setPaintProperty("background", "background-color", on ? "#3b4f45" : PALETTE.land);
   map.setSky(on ? SKY_SATELLITE : SKY);
 }
 
 // Drawn basemap layers hidden while the satellite imagery is showing.
-const HIDDEN_ON_SATELLITE = ["waterway", "buildings", "path", "road-minor", "road-major-casing", "road-major", "rail"];
+const HIDDEN_ON_SATELLITE = [
+  "landcover-wood",
+  "landcover-scrub",
+  "landcover-grass",
+  "landcover-wetland",
+  "landcover-sand",
+  "landuse-residential",
+  "waterway", "buildings", "path", "road-minor", "road-major-casing", "road-major", "rail"];
 
 const TERRAIN_EXAGGERATION = 1.4;
 
@@ -110,7 +119,9 @@ export async function createMap(container: string): Promise<Map> {
     fitBoundsOptions: { padding: 40 },
     maxPitch: 78,
     attributionControl: false,
-    hash: "map",
+    // Story mode owns the URL (#day-12). A #map=zoom/lat/lng/bearing/pitch link still works
+    // for sharing a precise view, and keeps updating while you pan.
+    hash: location.hash.startsWith("#map=") ? "map" : false,
     fadeDuration: 200,
   });
 
@@ -120,7 +131,7 @@ export async function createMap(container: string): Promise<Map> {
   map.addControl(terrain3d, "top-right");
   const satellite = new SatelliteControl("satellite", HIDDEN_ON_SATELLITE, (on) => applySatelliteLook(map, on));
   map.addControl(satellite, "top-right");
-  map.addControl(new ScaleControl({ unit: "imperial" }), "bottom-left");
+  map.addControl(new ScaleControl({ unit: "imperial" }), "bottom-right");
 
   await map.once("load");
   addTerrain(map);
@@ -194,7 +205,7 @@ function addTerrain(map: Map) {
   map.setSky(SKY);
 }
 
-export function addRoute(map: Map, route: Route, days: DayRecord[]) {
+export function addRoute(map: Map, route: Route, days: DayRecord[]): RouteLayer[] {
   map.addSource("route", { type: "geojson", data: route, lineMetrics: true });
 
   const isTransfer = ["!=", ["get", "kind"], "walk"];
@@ -220,8 +231,21 @@ export function addRoute(map: Map, route: Route, days: DayRecord[]) {
   // The lines themselves are true 3D screen-space lines (routeLayer.ts): crisp at any tilt,
   // zoom or basemap. They sit under the day beads and labels.
   const style = { core: COLORS.route, casing: COLORS.routeCasing, glow: COLORS.routeGlow };
-  map.addLayer(new RouteLayer(route, style, { id: "route-transfers", kinds: ["ferry", "bus", "gap"], dotted: true }), "route-transfer-label");
-  map.addLayer(new RouteLayer(route, style, { id: "route-walk", kinds: ["walk"] }), "route-transfer-label");
+  const transfers = new RouteLayer(route, style, { id: "route-transfers", kinds: ["ferry", "bus", "gap"], dotted: true });
+  const walk = new RouteLayer(route, style, { id: "route-walk", kinds: ["walk"] });
+  map.addLayer(transfers, "route-transfer-label");
+  map.addLayer(walk, "route-transfer-label");
+  return [walk, transfers];
+}
+
+/** Story mode: emphasise the active day's start and end beads (0 = none). */
+export function highlightDay(map: Map, day: number) {
+  // Bead N marks the start of day N, so the active day runs from bead `day` to bead `day + 1`.
+  const on = day ? ["match", ["get", "day"], [day, day + 1], 1, 0.35] : 1;
+  const opacity = ["interpolate", ["linear"], ["zoom"], 7.5, 0, 8.5, on];
+  map.setPaintProperty("day-beads", "circle-opacity", opacity as never);
+  map.setPaintProperty("day-beads", "circle-stroke-opacity", opacity as never);
+  map.setPaintProperty("day-labels", "text-opacity", on as never);
 }
 
 /** Small numbered beads where each day began, plus start and finish markers. */

@@ -1,0 +1,407 @@
+// Story mode: a scrolling panel (left on desktop, a draggable bottom sheet on phones) with an
+// intro, one section per day (rest days in between) and a finale. Whichever section crosses
+// a line near the top of the panel is "active": the camera flies to it, the route draws in up to that
+// day, and the day is highlighted.
+
+import type { LngLatBoundsLike, Map, PaddingOptions } from "maplibre-gl";
+
+import type { DayRecord, Stats } from "./data";
+import { feet, miles, UNIT } from "./units";
+
+export interface StoryRoute {
+  setStory(reveal: number, active: number): void;
+}
+
+type Section =
+  | { kind: "intro"; id: string; el: HTMLElement }
+  | { kind: "day"; id: string; el: HTMLElement; day: DayRecord }
+  | { kind: "rest"; id: string; el: HTMLElement; after: DayRecord; date: string }
+  | { kind: "finale"; id: string; el: HTMLElement };
+
+const MOBILE = window.matchMedia("(max-width: 720px)");
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
+const ACTIVE_LINE = 0.3; // fraction of the panel height
+const FLY_MS = 2600;
+const DRAW_MS = 3200;
+const PLAY_DAY_MS = 7000;
+const PLAY_REST_MS = 3200;
+
+const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const longDate = (iso: string, weekday = true) =>
+  new Date(iso + "T12:00:00").toLocaleDateString("en-GB", {
+    weekday: weekday ? "long" : undefined,
+    day: "numeric",
+    month: "long",
+  });
+
+function duration(s: number) {
+  const h = Math.floor(s / 3600);
+  const m = Math.round((s % 3600) / 60);
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
+
+const dayTitle = (d: DayRecord) =>
+  d.headline ?? (d.start_name && d.end_name ? `${d.start_name} to ${d.end_name}` : d.title);
+
+function paragraphs(text: string) {
+  return text
+    .split(/\n{2,}/)
+    .map((p) => `<p>${esc(p.trim()).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
+export class Story {
+  private sections: Section[] = [];
+  private active?: Section;
+  private reveal = Infinity;
+  private drawAnim = 0;
+  private playTimer = 0;
+  private playing = false;
+  private observer?: IntersectionObserver;
+  private root: HTMLElement;
+  private scroller: HTMLElement;
+  private timeline: HTMLElement;
+  private playBtn: HTMLButtonElement;
+  private suppressCamera: boolean;
+
+  constructor(
+    private map: Map,
+    private route: StoryRoute[],
+    private days: DayRecord[],
+    private stats: Stats,
+    private overview: LngLatBoundsLike,
+    private onActiveDay: (day: number) => void,
+    opts: { keepCamera?: boolean } = {},
+  ) {
+    this.root = document.getElementById("story")!;
+    this.scroller = this.root.querySelector(".story-scroll")!;
+    this.timeline = this.root.querySelector(".timeline")!;
+    this.playBtn = this.root.querySelector(".play")!;
+    this.suppressCamera = !!opts.keepCamera;
+    this.build();
+    this.buildTimeline();
+    this.setupSheet();
+    this.playBtn.addEventListener("click", () => (this.playing ? this.stop() : this.play()));
+    for (const ev of ["wheel", "touchstart", "keydown"]) {
+      this.scroller.addEventListener(ev, () => this.stop(), { passive: true });
+    }
+    this.map.getCanvas().addEventListener("pointerdown", () => this.stop());
+    window.addEventListener("hashchange", () => this.jumpToHash(true));
+    window.addEventListener("resize", () => this.active && this.frame(this.active, false));
+    this.root.hidden = false;
+
+    this.jumpToHash(false);
+    this.observe();
+  }
+
+  // ------------------------------------------------------------------ content
+
+  private build() {
+    const s = this.stats;
+    const rest = new Set(s.rest_days);
+    const intro = document.createElement("section");
+    intro.className = "chapter intro";
+    intro.id = "start";
+    intro.innerHTML = `
+      <p class="eyebrow">Poole to Minehead</p>
+      <h1>South West Coast Path</h1>
+      <p class="dates">${longDate(s.start_date, false)} – ${longDate(s.end_date, false)} 2026 · ${s.calendar_days} days</p>
+      <dl class="stats">
+        <div><dt>${UNIT.distanceLong}</dt><dd>${miles(s.strava_distance_km)}</dd></div>
+        <div><dt>${UNIT.elevation} climbed</dt><dd>${feet(s.strava_ascent_m)}</dd></div>
+        <div><dt>days walking</dt><dd>${s.walking_days}</dd></div>
+      </dl>
+      <p class="hint">Scroll to walk it day by day, or <button type="button" class="link play-inline">play the journey</button>.</p>`;
+    intro.querySelector(".play-inline")!.addEventListener("click", () => this.play());
+    this.add({ kind: "intro", id: "start", el: intro });
+
+    for (let i = 0; i < this.days.length; i++) {
+      const d = this.days[i];
+      this.add({ kind: "day", id: `day-${d.day}`, el: this.dayEl(d), day: d });
+      // Rest days between this walk and the next.
+      const next = this.days[i + 1];
+      if (!next) continue;
+      for (let t = new Date(d.date + "T12:00:00"); ; ) {
+        t = new Date(t.getTime() + 86_400_000);
+        const iso = t.toISOString().slice(0, 10);
+        if (iso >= next.date) break;
+        if (!rest.has(iso)) continue;
+        const el = document.createElement("section");
+        el.className = "chapter rest";
+        el.id = `rest-${iso}`;
+        el.innerHTML = `<p><span class="rest-mark" aria-hidden="true"></span>Rest day${d.end_name ? ` in ${esc(d.end_name)}` : ""} · ${longDate(iso)}</p>`;
+        this.add({ kind: "rest", id: el.id, el, after: d, date: iso });
+      }
+    }
+
+    const finale = document.createElement("section");
+    finale.className = "chapter finale";
+    finale.id = "finish";
+    finale.innerHTML = `
+      <p class="eyebrow">${longDate(s.end_date)}</p>
+      <h2>Minehead. I made it!!</h2>
+      <p>${miles(s.strava_distance_km)} ${UNIT.distanceLong} and ${feet(s.strava_ascent_m)} ${UNIT.elevationLong} of climbing
+      over ${s.walking_days} walking days, from South Haven Point to the sculpture on Minehead seafront.</p>
+      <ul class="facts">
+        <li><span>Longest day</span> Day ${s.longest_day.day}, ${miles(s.longest_day.km)} ${UNIT.distance}</li>
+        <li><span>Hilliest day</span> Day ${s.hilliest_day.day}, ${feet(s.hilliest_day.ascent_m)} ${UNIT.elevation}</li>
+        <li><span>Everest</span> ${(s.strava_ascent_m / 8849).toFixed(1)}× its height, climbed</li>
+      </ul>
+      <button type="button" class="link restart">Back to the start ↑</button>`;
+    finale.querySelector(".restart")!.addEventListener("click", () => this.goTo("start", true));
+    this.add({ kind: "finale", id: "finish", el: finale });
+
+    const spacer = document.createElement("div");
+    spacer.className = "story-end-spacer";
+    this.scroller.append(spacer);
+  }
+
+  private dayEl(d: DayRecord) {
+    const el = document.createElement("section");
+    el.className = "chapter day";
+    el.id = `day-${d.day}`;
+    const strava = d.strava_ids
+      .map((id, i) => `<a href="https://www.strava.com/activities/${id}" target="_blank" rel="noopener">Strava${d.strava_ids.length > 1 ? ` (part ${i + 1})` : ""} ↗</a>`)
+      .join(" ");
+    el.innerHTML = `
+      <p class="eyebrow">Day ${d.day} · ${longDate(d.date)}</p>
+      <h2>${esc(dayTitle(d))}</h2>
+      <dl class="stats small">
+        <div><dt>${UNIT.distanceLong}</dt><dd>${miles(d.strava.distance_km)}</dd></div>
+        <div><dt>${UNIT.elevation} climbed</dt><dd>${feet(d.strava.ascent_m)}</dd></div>
+        <div><dt>moving</dt><dd>${duration(d.strava.moving_s)}</dd></div>
+        <div><dt>set off</dt><dd>${d.start_time}</dd></div>
+      </dl>
+      ${d.description ? `<div class="caption">${paragraphs(d.description)}</div>` : ""}
+      <p class="links">${strava}</p>`;
+    return el;
+  }
+
+  private add(s: Section) {
+    s.el.dataset.section = s.id;
+    this.sections.push(s);
+    this.scroller.insertBefore(s.el, this.scroller.querySelector(".story-end-spacer"));
+  }
+
+  private buildTimeline() {
+    const maxUp = Math.max(...this.days.map((d) => d.strava.ascent_m));
+    for (const s of this.sections) {
+      if (s.kind !== "day" && s.kind !== "rest") continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.target = s.id;
+      if (s.kind === "day") {
+        b.className = "tick";
+        b.title = `Day ${s.day.day}: ${dayTitle(s.day)}`;
+        b.style.setProperty("--h", String(0.3 + (0.7 * s.day.strava.ascent_m) / maxUp));
+      } else {
+        b.className = "tick rest";
+        b.title = `Rest day, ${longDate(s.date)}`;
+      }
+      b.setAttribute("aria-label", b.title);
+      b.addEventListener("click", () => {
+        this.stop();
+        this.goTo(s.id, true);
+      });
+      this.timeline.append(b);
+    }
+  }
+
+  // ------------------------------------------------------------------ scrolling
+
+  private observe() {
+    // Active = the section crossing a line 30% down the scroll area.
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          const s = this.sections.find((x) => x.el === e.target);
+          if (s && s !== this.active) this.activate(s);
+        }
+      },
+      { root: this.scroller, rootMargin: `-${ACTIVE_LINE * 100}% 0px -${(1 - ACTIVE_LINE) * 100}% 0px`, threshold: 0 },
+    );
+    for (const s of this.sections) this.observer.observe(s.el);
+  }
+
+  private goTo(id: string, smooth: boolean) {
+    const s = this.sections.find((x) => x.id === id);
+    if (!s) return;
+    // offsetTop is measured from the panel, so take off where the scroll area starts.
+    const top = s.el.offsetTop - this.scroller.offsetTop - this.scroller.clientHeight * ACTIVE_LINE + Math.min(s.el.offsetHeight / 2, 24);
+    this.scroller.scrollTo({ top: Math.max(0, top), behavior: smooth && !REDUCED_MOTION.matches ? "smooth" : "auto" });
+  }
+
+  private jumpToHash(smooth: boolean) {
+    const id = location.hash.slice(1);
+    const s = this.sections.find((x) => x.id === id);
+    if (!s) return;
+    if (!smooth) this.activate(s, true);
+    this.goTo(id, smooth);
+    // Web fonts arriving later reflow the panel; land on the section again once they have.
+    if (!smooth) document.fonts?.ready.then(() => this.active === s && this.goTo(id, false));
+  }
+
+  // ------------------------------------------------------------------ state
+
+  private activate(s: Section, instant = false) {
+    this.active = s;
+    for (const x of this.sections) x.el.classList.toggle("is-active", x === s);
+    for (const b of this.timeline.querySelectorAll<HTMLElement>(".tick")) {
+      b.classList.toggle("is-active", b.dataset.target === s.id);
+      const t = this.sections.find((x) => x.id === b.dataset.target);
+      b.classList.toggle("is-done", !!t && this.sections.indexOf(t) < this.sections.indexOf(s));
+    }
+    this.timeline.querySelector(".is-active")?.scrollIntoView({ block: "nearest", inline: "center" });
+
+    if (!this.suppressCamera) {
+      const hash = s.kind === "intro" ? " " : `#${s.id}`;
+      history.replaceState(null, "", hash === " " ? location.pathname + location.search : hash);
+    }
+
+    // Route: drawn up to the end of this day (animated when stepping forward one day).
+    cancelAnimationFrame(this.drawAnim);
+    if (s.kind === "day") {
+      const d = s.day.day;
+      // Stepping forward from the previous day (or a rest day after it): walk the day in.
+      const stepping = !instant && Math.abs(this.reveal - d) < 0.01;
+      if (stepping && !REDUCED_MOTION.matches) this.animateReveal(d, d + 1, d);
+      else this.setRoute(d + 1, d);
+      this.onActiveDay(d);
+    } else if (s.kind === "rest") {
+      this.setRoute(s.after.day + 1, 0);
+      this.onActiveDay(0);
+    } else {
+      this.setRoute(Infinity, 0);
+      this.onActiveDay(0);
+    }
+
+    if (this.suppressCamera) {
+      this.suppressCamera = false; // dev links (#map=…) keep their camera until the first scroll
+      return;
+    }
+    this.frame(s, !instant);
+  }
+
+  private setRoute(reveal: number, active: number) {
+    this.reveal = reveal;
+    for (const r of this.route) r.setStory(reveal, active);
+  }
+
+  private animateReveal(from: number, to: number, active: number) {
+    const t0 = performance.now() + FLY_MS * 0.35; // let the camera get going first
+    this.setRoute(from, active);
+    const tick = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - t0) / DRAW_MS));
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      this.setRoute(from + (to - from) * e, active);
+      if (t < 1) this.drawAnim = requestAnimationFrame(tick);
+    };
+    this.drawAnim = requestAnimationFrame(tick);
+  }
+
+  // ------------------------------------------------------------------ camera
+
+  private padding(): PaddingOptions {
+    if (MOBILE.matches) {
+      return { top: 70, right: 50, left: 30, bottom: this.root.getBoundingClientRect().height + 20 };
+    }
+    return { top: 60, right: 70, bottom: 50, left: this.root.getBoundingClientRect().right + 40 };
+  }
+
+  private frame(s: Section, animate: boolean) {
+    const padding = this.padding();
+    let target: Parameters<Map["jumpTo"]>[0];
+    if (s.kind === "day") {
+      // Look along the coast with the walking direction to the right: for this anti-clockwise
+      // walk the sea is then on the far side, so the view looks out over the coast to sea.
+      const bearing = (s.day.bearing - 90 + 360) % 360;
+      const pitch = 58;
+      const cam = this.map.cameraForBounds(s.day.bbox, { padding, bearing, pitch, absolutePadding: true, maxZoom: 14.2 });
+      target = { ...cam, bearing, pitch, padding };
+    } else if (s.kind === "rest") {
+      target = { center: s.after.end, zoom: 12.6, bearing: (s.after.bearing - 90 + 360) % 360, pitch: 55, padding };
+    } else {
+      const pitch = s.kind === "finale" ? 40 : 0;
+      const cam = this.map.cameraForBounds(this.overview, { padding, bearing: 0, pitch, absolutePadding: true });
+      target = { ...cam, bearing: 0, pitch, padding };
+    }
+    if (!animate || REDUCED_MOTION.matches) this.map.jumpTo(target);
+    else this.map.flyTo({ ...target, duration: FLY_MS, curve: 1.3, essential: false });
+  }
+
+  // ------------------------------------------------------------------ play
+
+  play() {
+    if (this.playing) return;
+    this.playing = true;
+    this.playBtn.classList.add("is-playing");
+    this.playBtn.setAttribute("aria-label", "Pause journey");
+    this.playBtn.title = "Pause journey";
+    const step = () => {
+      if (!this.playing) return;
+      const i = this.active ? this.sections.indexOf(this.active) : 0;
+      const next = this.sections[i + 1];
+      if (!next || this.active?.kind === "finale") return this.stop();
+      this.goTo(next.id, true);
+      this.playTimer = window.setTimeout(step, next.kind === "rest" ? PLAY_REST_MS : PLAY_DAY_MS);
+    };
+    // From the intro or the finale, start at Day 1.
+    if (!this.active || this.active.kind === "intro" || this.active.kind === "finale") {
+      this.goTo("day-1", true);
+      this.playTimer = window.setTimeout(step, PLAY_DAY_MS);
+    } else step();
+  }
+
+  stop() {
+    if (!this.playing) return;
+    this.playing = false;
+    clearTimeout(this.playTimer);
+    this.playBtn.classList.remove("is-playing");
+    this.playBtn.setAttribute("aria-label", "Play journey");
+    this.playBtn.title = "Play journey";
+  }
+
+  // ------------------------------------------------------------------ mobile sheet
+
+  private setupSheet() {
+    const handle = this.root.querySelector<HTMLElement>(".sheet-handle")!;
+    const snaps = () => [0.24, 0.48, 0.86].map((f) => f * window.innerHeight);
+    let startY = 0;
+    let startH = 0;
+    let dragging = false;
+    // On the root so the map controls can sit above the sheet too.
+    const setH = (h: number) => document.documentElement.style.setProperty("--sheet-h", `${Math.round(h)}px`);
+    handle.addEventListener("pointerdown", (e) => {
+      if (!MOBILE.matches) return;
+      dragging = true;
+      startY = e.clientY;
+      startH = this.root.getBoundingClientRect().height;
+      handle.setPointerCapture(e.pointerId);
+      this.root.classList.add("is-dragging");
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const [lo, , hi] = snaps();
+      setH(Math.min(hi, Math.max(lo, startH + startY - e.clientY)));
+    });
+    const end = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      this.root.classList.remove("is-dragging");
+      const h = this.root.getBoundingClientRect().height;
+      const moved = Math.abs(e.clientY - startY) > 6;
+      const s = snaps();
+      // A tap cycles through the sizes; a drag snaps to the nearest one.
+      const target = moved
+        ? s.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a))
+        : s[(s.findIndex((x) => Math.abs(x - h) < 30) + 1) % s.length];
+      setH(target);
+      window.setTimeout(() => this.active && this.frame(this.active, true), 320);
+    };
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
+}

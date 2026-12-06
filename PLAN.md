@@ -110,14 +110,16 @@ TODO, carried forward:
   - **satellite is the default view**; the toggle remembers the viewer's choice (localStorage).
 - [ ] Further owner review.
 
-### Phase 4: Story mode
-- [ ] Layout: map full-bleed. Story panel on the left (desktop) or a draggable bottom sheet (mobile).
-- [ ] Intro card (title, dates, headline stats), then one section per day, then a finale ("I made it!!").
-- [ ] Scroll-driven (IntersectionObserver): the active day triggers `flyTo`/`fitBounds` with pitch and bearing that follow the coastline, highlights that day, and dims the others.
-- [ ] Animated route draw: the line progressively reveals up to the current day (and animates within the day on entry). A "Play journey" button runs a timed fly-through.
-- [ ] Day picker / timeline scrubber to jump straight to any day. Deep links (`#day-23`).
-- [ ] Rest days shown as small interstitials.
-- [ ] Check: scroll Day 1 → 47 end to end on desktop and phone.
+### Phase 4: Story mode ✅ (awaiting review)
+- [x] Layout: map full-bleed. Story panel on the left (desktop) or a draggable bottom sheet (mobile: drag to snap, tap the handle to cycle sizes).
+- [x] Intro (title, dates, headline stats), one section per day (Strava caption, miles / ft / moving time / start time, Strava links), rest-day interstitials, finale ("Minehead. I made it!!" plus longest/hilliest day, Everests climbed).
+- [x] Scroll-driven (IntersectionObserver, line 30% down the panel): the active day flies the camera to its bbox, tilted 58°, bearing = walking direction − 90° so you look over the coast out to sea. The intro shows the whole route flat; the finale tilted.
+- [x] Route draws in up to the current day and animates the day's walk when stepping forward. Unwalked route is a faint ghost, other days thinner and paler (opaque colour mix in the shader, no beading). Day beads highlight the active day.
+- [x] "Play journey" auto-advances (7 s per day, 3 s per rest day); any scroll, touch or map drag stops it.
+- [x] Day strip (bars scaled by ascent) to jump to any day. Deep links: `#day-23`, `#rest-2026-07-10`, `#finish`. `#map=z/lat/lng/bearing/pitch` still works for exact views.
+- [x] Place names: `uv run swcp places` drafts `content/days.yaml` (nearest OSM town/village per start/end, one cached Overpass query). Hand edits are kept; `title:` overrides the "Start to End" heading.
+- [x] Check: every day and rest day jumped to via the strip with no errors; desktop and phone screenshots.
+- [ ] Owner review: check and correct the drafted place names in `content/days.yaml` (some are hamlets or parishes), then `uv run swcp tracks`.
 
 ### Phase 5: Elevation profile and stats
 - [ ] A lightweight custom SVG/canvas profile (no heavy chart lib) for the whole walk with day bands. Zoomed to the active day in story mode.

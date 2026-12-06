@@ -1,0 +1,192 @@
+# Per-day text for the story. Edit freely: `uv run swcp places` only fills in missing names,
+# and `uv run swcp tracks` merges this file into web/public/data/days.json.
+#   start / end: place names for the day's start and finish
+#   title: optional headline, shown instead of "Start to End"
+
+1:
+  start: "South Haven Point"
+  end: "Langton Matravers"
+
+2:
+  start: "Langton Matravers"
+  end: "Kimmeridge"
+
+3:
+  start: "Kimmeridge"
+  end: "Osmington"
+
+4:
+  start: "Osmington"
+  end: "Sweet Hill"
+
+5:
+  start: "Sweet Hill"
+  end: "Chickerell"
+
+6:
+  start: "Chickerell"
+  end: "Burton Bradstock"
+
+7:
+  start: "Burton Bradstock"
+  end: "Thistle Hill"
+
+8:
+  start: "Thistle Hill"
+  end: "Donkey Linhay Rocks"
+
+9:
+  start: "Donkey Linhay Rocks"
+  end: "Prattshayes"
+
+10:
+  start: "Prattshayes"
+  end: "Higher Gabwell"
+
+11:
+  start: "Higher Gabwell"
+  end: "Brixham"
+
+12:
+  start: "Brixham"
+  end: "Strete"
+
+13:
+  start: "Strete"
+  end: "East Prawle"
+
+14:
+  start: "East Prawle"
+  end: "Bigbury-on-Sea"
+
+15:
+  start: "Bigbury-on-Sea"
+  end: "Netton"
+
+16:
+  start: "Netton"
+  end: "Plymouth"
+
+17:
+  start: "Plymouth"
+  end: "Bodigga"
+
+18:
+  start: "Bodigga"
+  end: "Polruan"
+
+19:
+  start: "Polruan"
+  end: "London Apprentice"
+
+20:
+  start: "London Apprentice"
+  end: "Treveor"
+
+21:
+  start: "Treveor"
+  end: "Treloan"
+
+22:
+  start: "Treloan"
+  end: "Penrose"
+
+23:
+  start: "Penrose"
+  end: "St. Keverne"
+
+24:
+  start: "St. Keverne"
+  end: "Lizard"
+
+25:
+  start: "Lizard"
+  end: "Porthleven"
+
+26:
+  start: "Porthleven"
+  end: "Penzance"
+
+27:
+  start: "Penzance"
+  end: "Treen"
+
+28:
+  start: "Treen"
+  end: "Truthwall"
+
+29:
+  start: "Truthwall"
+  end: "Trevalgan"
+
+30:
+  start: "Trevalgan"
+  end: "Gwithian"
+
+31:
+  start: "Gwithian"
+  end: "St. Agnes"
+
+32:
+  start: "St. Agnes"
+  end: "Crantock"
+
+33:
+  start: "Crantock"
+  end: "Tregurrian"
+
+34:
+  start: "Tregurrian"
+  end: "Padstow"
+
+35:
+  start: "Padstow"
+  end: "Port Quin"
+
+36:
+  start: "Port Quin"
+  end: "Halgabron"
+
+37:
+  start: "Tintagel"
+  end: "Hallagather"
+
+38:
+  start: "Hallagather"
+  end: "Bude"
+
+39:
+  start: "Bude"
+  end: "Stoke"
+
+40:
+  start: "Stoke"
+  end: "Dyke Green"
+
+41:
+  start: "Dyke Green"
+  end: "Yelland"
+
+42:
+  start: "Yelland"
+  end: "Saunton"
+
+43:
+  start: "Saunton"
+  end: "Mortehoe"
+
+44:
+  start: "Mortehoe"
+  end: "Ilfracombe"
+
+45:
+  start: "Ilfracombe"
+  end: "Trentishoe"
+
+46:
+  start: "Trentishoe"
+  end: "Bossington"
+
+47:
+  start: "Bossington"
+  end: "Minehead"

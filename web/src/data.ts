@@ -35,6 +35,10 @@ export interface DayRecord {
   end: [number, number];
   bearing: number;
   bbox: [number, number, number, number];
+  /** From content/days.yaml. */
+  start_name?: string | null;
+  end_name?: string | null;
+  headline?: string;
 }
 
 export interface Profile {

@@ -14,7 +14,7 @@ Guidance for Claude Code and any other agents working in this repo.
 A personal webmap of my South West Coast Path walk (Poole → Minehead, 13 Jun – 1 Aug 2026). The roadmap and progress are in [PLAN.md](PLAN.md). Keep it updated as phases complete.
 
 - `src/swcp/`: Python data pipeline (`uv run swcp tracks`). Reads the Strava export zip in `data/raw/` and writes `web/public/data/`.
-- `content/`: hand-maintained inputs (e.g. `transfers.geojson` for bus routes).
+- `content/`: hand-maintained inputs (`days.yaml` place names/headlines, `transfers.geojson` bus routes). `swcp places` only fills gaps in `days.yaml`; never overwrite the owner's edits.
 - `web/`: Vite + TypeScript + MapLibre GL 6 frontend (`npm run dev`, `npm run build`).
 - `data/` is gitignored: raw Strava export and original photos. Never commit it. The generated `web/public/data/` *is* committed.
 

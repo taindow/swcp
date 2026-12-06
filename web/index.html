@@ -15,12 +15,17 @@
   <body>
     <div id="map"></div>
     <div class="vignette" aria-hidden="true"></div>
-    <header id="title" class="title-card" hidden>
-      <p class="eyebrow">Poole to Minehead</p>
-      <h1>South West Coast Path</h1>
-      <p class="dates"></p>
-      <dl class="stats"></dl>
-    </header>
+    <aside id="story" class="story" hidden>
+      <div class="sheet-handle" aria-hidden="true"><span></span></div>
+      <div class="story-bar">
+        <button type="button" class="play" title="Play journey" aria-label="Play journey">
+          <svg class="i-play" viewBox="0 0 24 24" width="16" height="16"><path d="M7 4.5v15l12.5-7.5Z" fill="currentColor"/></svg>
+          <svg class="i-pause" viewBox="0 0 24 24" width="16" height="16"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" fill="currentColor"/></svg>
+        </button>
+        <nav class="timeline" aria-label="Jump to a day"></nav>
+      </div>
+      <div class="story-scroll"></div>
+    </aside>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

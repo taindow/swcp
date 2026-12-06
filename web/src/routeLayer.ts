@@ -9,10 +9,12 @@
 // the terrain and is hidden behind hills.
 //
 // Three passes give the look of the draped style: soft glow, cream casing, crisp core.
+// Story mode: each vertex carries its progress (day + fraction of that day), so the line
+// can be revealed up to a point, with the active day in full and the rest quieter.
 // Segments are quads; round joins/caps are discs drawn at each vertex (casing + core only,
 // where overdraw is invisible because they're opaque).
 
-import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodInput, type Map } from "maplibre-gl";
+import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodInput, type Map as MapLibreMap } from "maplibre-gl";
 
 import type { Route } from "./data";
 import { haversineM } from "./geo";
@@ -63,11 +65,17 @@ uniform float u_mode;       // 0 = segment quads, 1 = vertex discs, 2 = full-scr
 uniform float u_lift;       // height above the sampled ground, mercator z units (zoom-dependent)
 uniform float u_depthBias;  // NDC nudge toward the camera so the line wins near-ties with the terrain
 uniform float u_refW;       // clip-space w at the screen centre; farther vertices taper the width
+uniform float u_reveal;     // drawn up to this progress (day + fraction); beyond it a faint ghost
+uniform float u_active;     // highlighted day, 0 = none
+uniform float u_glowPass;   // 1 while drawing the glow (only the focused part glows)
 in vec3 a_a;                // segment start (or disc centre), relative to origin
 in vec3 a_b;                // segment end (unused for discs)
 in vec2 a_ext;              // segments: (t ∈ {0,1}, side ∈ {-1,1}); discs: corner ∈ [-1,1]²
 in float a_dist;            // distance along the path at this vertex, metres (for dots)
+in float a_prog;            // progress: day + fraction through that day
 out vec2 v_px;              // offset from the centreline, device px
+out float v_mix;            // fade toward the casing colour (quieter parts)
+out float v_alpha;
 out float v_dist;
 out float v_hw;             // tapered half width, device px
 
@@ -77,6 +85,8 @@ void main() {
     v_px = vec2(0.0);
     v_hw = 1e6;
     v_dist = 0.0;
+    v_mix = 0.0;
+    v_alpha = 1.0;
     return;
   }
   vec3 lift = vec3(0.0, 0.0, u_lift);
@@ -87,11 +97,22 @@ void main() {
     v_px = vec2(0.0);
     v_hw = 0.0;
     v_dist = 0.0;
+    v_mix = 0.0;
+    v_alpha = 0.0;
     return;
+  }
+  // Story state. All opaque (colour mix + width), so overlapping quads/discs never bead.
+  float scale = 1.0;
+  v_mix = 0.0;
+  v_alpha = 1.0;
+  if (a_prog > u_reveal) {                 // not walked yet: thin ghost
+    scale = 0.45; v_mix = 0.55; v_alpha = 1.0 - u_glowPass;
+  } else if (u_active > 0.5 && floor(a_prog) != u_active) {   // another day
+    scale = 0.7; v_mix = 0.3; v_alpha = 1.0 - u_glowPass;
   }
   // Gentle perspective taper: full width at (or nearer than) the screen centre, thinning to
   // 40% far away, so the distant coast reads as a line, not a stripe along the horizon.
-  float hw = u_halfWidth * clamp(u_refW / max(mix(ca.w, cb.w, a_ext.x * (1.0 - u_mode)), 1e-6), 0.4, 1.0);
+  float hw = scale * u_halfWidth * clamp(u_refW / max(mix(ca.w, cb.w, a_ext.x * (1.0 - u_mode)), 1e-6), 0.4, 1.0);
   vec4 p;
   vec2 off;
   if (u_mode > 0.5) {
@@ -123,7 +144,10 @@ uniform vec4 u_color;       // straight (non-premultiplied) RGBA
 uniform float u_soft;       // 1 = glow falloff, 0 = solid with antialiased edge
 uniform float u_dotPeriod;  // > 0: draw round dots every this many device px along the line
 uniform float u_mPerPx;     // metres per device px at the screen centre
+uniform vec3 u_quiet;       // colour that quieter parts fade toward
 in vec2 v_px;
+in float v_mix;
+in float v_alpha;
 in float v_hw;
 in float v_dist;
 out vec4 fragColor;
@@ -137,15 +161,44 @@ void main() {
   float a = u_soft > 0.5
     ? pow(1.0 - smoothstep(0.0, v_hw, d), 1.6)
     : 1.0 - smoothstep(v_hw - 1.0, v_hw + 0.5, d);
-  a *= u_color.a;
+  a *= u_color.a * v_alpha;
   if (a <= 0.0) discard;
-  fragColor = vec4(u_color.rgb * a, a);   // MapLibre blends premultiplied
+  fragColor = vec4(mix(u_color.rgb, u_quiet, v_mix) * a, a);   // MapLibre blends premultiplied
 }`;
 
 interface Path {
   lonlat: [number, number][];
   z: Float64Array; // metres
   dist: Float64Array; // cumulative metres along the path
+  prog: Float32Array; // day + fraction through the day
+}
+
+const lineLength = (c: number[][]) => {
+  let m = 0;
+  for (let i = 1; i < c.length; i++) m += haversineM(c[i - 1][1], c[i - 1][0], c[i][1], c[i][0]);
+  return m;
+};
+
+/** For each feature: its start offset within its day, and that day's total length (all kinds). */
+function dayOffsets(route: Route) {
+  const byDay = new Map<number, Route["features"]>();
+  for (const f of route.features) {
+    const d = f.properties.day;
+    if (!byDay.has(d)) byDay.set(d, []);
+    byDay.get(d)!.push(f);
+  }
+  const out = new Map<Route["features"][number], { offset: number; total: number }>();
+  for (const feats of byDay.values()) {
+    feats.sort((a, b) => a.properties.seq - b.properties.seq);
+    const lens = feats.map((f) => lineLength(f.geometry.coordinates));
+    const total = lens.reduce((a, b) => a + b, 0) || 1;
+    let offset = 0;
+    feats.forEach((f, i) => {
+      out.set(f, { offset, total });
+      offset += lens[i];
+    });
+  }
+  return out;
 }
 
 function densify(coords: [number, number][], maxM: number): [number, number][] {
@@ -172,7 +225,7 @@ export class RouteLayer implements CustomLayerInterface {
   readonly type = "custom" as const;
   readonly renderingMode = "3d" as const;
 
-  private map?: Map;
+  private map?: MapLibreMap;
   private gl?: WebGL2RenderingContext;
   private program?: WebGLProgram;
   private segVao?: WebGLVertexArrayObject;
@@ -190,10 +243,13 @@ export class RouteLayer implements CustomLayerInterface {
   private pending = 0;
 
   private dotted: boolean;
+  private reveal = Infinity;
+  private active = 0;
 
   constructor(route: Route, style: RouteLayerStyle, opts: RouteLayerOptions) {
     this.id = opts.id;
     this.dotted = !!opts.dotted;
+    const offsets = dayOffsets(route);
     this.paths = route.features
       .filter((f) => opts.kinds.includes(f.properties.kind))
       .map((f) => {
@@ -202,7 +258,11 @@ export class RouteLayer implements CustomLayerInterface {
         for (let i = 1; i < lonlat.length; i++) {
           dist[i] = dist[i - 1] + haversineM(lonlat[i - 1][1], lonlat[i - 1][0], lonlat[i][1], lonlat[i][0]);
         }
-        return { lonlat, z: new Float64Array(lonlat.length), dist };
+        const { offset, total } = offsets.get(f)!;
+        const prog = new Float32Array(lonlat.length);
+        // ×0.999 keeps the whole day (even its last vertex) below the next whole number.
+        for (let i = 0; i < prog.length; i++) prog[i] = f.properties.day + (0.999 * (offset + dist[i])) / total;
+        return { lonlat, z: new Float64Array(lonlat.length), dist, prog };
       });
     // Positions are uploaded relative to this origin to keep float32 precision at high zoom.
     const all = this.paths.flatMap((p) => p.lonlat);
@@ -211,7 +271,18 @@ export class RouteLayer implements CustomLayerInterface {
     this.colors = { core: hex(style.core), casing: hex(style.casing, 0.96), glow: hex(style.glow, 0.28) };
   }
 
-  onAdd(map: Map, gl: WebGL2RenderingContext) {
+  /**
+   * Story state: draw the route up to `reveal` (day + fraction, Infinity = all) and
+   * highlight `active` (0 = no day highlighted).
+   */
+  setStory(reveal: number, active: number) {
+    if (reveal === this.reveal && active === this.active) return;
+    this.reveal = reveal;
+    this.active = active;
+    this.map?.triggerRepaint();
+  }
+
+  onAdd(map: MapLibreMap, gl: WebGL2RenderingContext) {
     this.map = map;
     this.gl = gl;
     const prog = gl.createProgram()!;
@@ -233,7 +304,7 @@ export class RouteLayer implements CustomLayerInterface {
     map.on("terrain", this.scheduleElevationUpdate);
   }
 
-  onRemove(map: Map) {
+  onRemove(map: MapLibreMap) {
     map.off("idle", this.scheduleElevationUpdate);
     map.off("moveend", this.scheduleElevationUpdate);
     map.off("terrain", this.scheduleElevationUpdate);
@@ -245,7 +316,7 @@ export class RouteLayer implements CustomLayerInterface {
     const vao = gl.createVertexArray()!;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    const stride = 9 * 4; // a_a(3) a_b(3) a_ext(2) a_dist(1)
+    const stride = 10 * 4; // a_a(3) a_b(3) a_ext(2) a_dist(1) a_prog(1)
     const attr = (name: string, size: number, offset: number) => {
       const loc = gl.getAttribLocation(prog, name);
       gl.enableVertexAttribArray(loc);
@@ -255,6 +326,7 @@ export class RouteLayer implements CustomLayerInterface {
     attr("a_b", 3, 3);
     attr("a_ext", 2, 6);
     attr("a_dist", 1, 8);
+    attr("a_prog", 1, 9);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idx);
     gl.bindVertexArray(null);
     return vao;
@@ -291,8 +363,8 @@ export class RouteLayer implements CustomLayerInterface {
       segs += p.lonlat.length - 1;
       verts += p.lonlat.length;
     }
-    const seg = new Float32Array(segs * 4 * 9);
-    const disc = new Float32Array(verts * 4 * 9);
+    const seg = new Float32Array(segs * 4 * 10);
+    const disc = new Float32Array(verts * 4 * 10);
     let si = 0;
     let di = 0;
     const SEG_EXT = [[0, -1], [0, 1], [1, -1], [1, 1]];
@@ -304,13 +376,14 @@ export class RouteLayer implements CustomLayerInterface {
       });
       for (let i = 0; i < m.length; i++) {
         for (const [ex, ey] of DISC_EXT) {
-          disc.set([...m[i], ...m[i], ex, ey, 0], di);
-          di += 9;
+          disc.set([...m[i], ...m[i], ex, ey, 0, p.prog[i]], di);
+          di += 10;
         }
         if (i === 0) continue;
         for (const [t, side] of SEG_EXT) {
-          seg.set([...m[i - 1], ...m[i], t, side, t ? p.dist[i] : p.dist[i - 1]], si);
-          si += 9;
+          // The whole segment takes its start's progress, so it is styled uniformly.
+          seg.set([...m[i - 1], ...m[i], t, side, t ? p.dist[i] : p.dist[i - 1], p.prog[i - 1]], si);
+          si += 10;
         }
       }
     }
@@ -390,6 +463,10 @@ export class RouteLayer implements CustomLayerInterface {
     const uDot = gl.getUniformLocation(prog, "u_dotPeriod");
     gl.uniform1f(gl.getUniformLocation(prog, "u_mPerPx"), metresPerPx / dpr);
     gl.uniform1f(uDot, 0);
+    gl.uniform1f(gl.getUniformLocation(prog, "u_reveal"), Number.isFinite(this.reveal) ? this.reveal : 1e9);
+    gl.uniform1f(gl.getUniformLocation(prog, "u_active"), this.active);
+    gl.uniform3fv(gl.getUniformLocation(prog, "u_quiet"), this.colors.casing.slice(0, 3));
+    const uGlow = gl.getUniformLocation(prog, "u_glowPass");
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -428,6 +505,7 @@ export class RouteLayer implements CustomLayerInterface {
       gl.uniform1f(uHalf, half * dpr);
       gl.uniform4fv(uColor, color);
       gl.uniform1f(uSoft, soft ? 1 : 0);
+      gl.uniform1f(uGlow, soft ? 1 : 0);
       gl.uniform1f(uMode, 0);
       gl.bindVertexArray(this.segVao!);
       gl.drawElements(gl.TRIANGLES, this.segCount, gl.UNSIGNED_INT, 0);

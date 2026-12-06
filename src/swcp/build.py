@@ -10,6 +10,7 @@ import numpy as np
 
 from . import paths
 from .geo import bearing, haversine
+from .places import load as load_places
 from .tracks import LOCAL_TZ, Day, ascent, load_days, simplify, smooth_elevation
 
 PROFILE_STEP_M = 100.0
@@ -211,6 +212,13 @@ def build_tracks() -> None:
 
     profile, ranges = _profile(days)
     day_recs = [_day_record(d, ranges[d.day]) for d in days]
+    places = load_places()
+    for r in day_recs:
+        p = places.get(r["day"], {})
+        r["start_name"] = p.get("start")
+        r["end_name"] = p.get("end")
+        if p.get("title"):
+            r["headline"] = p["title"]
     stats = _stats(day_recs, profile)
 
     out = paths.WEB_DATA
