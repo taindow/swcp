@@ -397,46 +397,71 @@ body {
   color: var(--muted);
 }
 
-/* ---------------------------------------------------------------- elevation card */
+/* ---------------------------------------------------------------- elevation (in the panel) */
 
 .profile {
-  position: fixed;
-  left: calc(min(400px, 38vw) + 40px);
-  right: 20px;
-  bottom: 20px;
-  height: 128px;
-  margin: 0;
-  padding: 4px 6px 2px;
-  box-sizing: border-box;
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
-  backdrop-filter: blur(10px) saturate(1.1);
-  -webkit-backdrop-filter: blur(10px) saturate(1.1);
-  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  border-radius: 14px;
-  box-shadow: 0 6px 24px rgb(60 45 20 / 0.12);
-  animation: rise 700ms 150ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  margin: 14px 0 0;
+  height: 64px;
 }
 .profile canvas {
   display: block;
   width: 100%;
   height: 100%;
-  touch-action: none;
+  touch-action: pan-y;
   cursor: crosshair;
 }
-.profile-title {
-  position: absolute;
-  top: 7px;
-  left: 54px;
-  font-size: 0.64rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+.intro .profile,
+.finale .profile {
+  height: 58px;
+}
+
+/* ---------------------------------------------------------------- collapsed panel */
+
+.collapse {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
   color: var(--muted);
-  pointer-events: none;
+  cursor: pointer;
 }
-#map .maplibregl-ctrl-bottom-right {
-  bottom: 152px;
+.collapse:hover {
+  background: rgb(47 43 37 / 0.06);
+  color: var(--ink);
 }
+.collapse svg {
+  transition: transform 250ms;
+}
+.story {
+  transition: width 250ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.story.is-collapsed {
+  bottom: auto;
+  width: 56px;
+}
+.story.is-collapsed .story-scroll,
+.story.is-collapsed .timeline {
+  display: none;
+}
+.story.is-collapsed .story-bar {
+  flex-direction: column;
+  padding: 10px 0;
+  gap: 8px;
+  border-bottom: 0;
+}
+.story.is-collapsed .collapse {
+  margin: 0;
+}
+.story.is-collapsed .collapse svg {
+  transform: rotate(180deg);
+}
+
 
 @media (max-width: 720px) {
   .story {
@@ -485,19 +510,11 @@ body {
   .stats dd {
     font-size: 1.2rem;
   }
-  .profile {
-    left: 8px;
-    right: 8px;
-    bottom: calc(var(--sheet-h, 48vh) + 8px);
-    height: 88px;
-    border-radius: 12px;
-    transition: bottom 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
-  }
-  .profile-title {
-    top: 5px;
+  .collapse {
+    display: none;
   }
   #map .maplibregl-ctrl-bottom-right {
-    bottom: calc(var(--sheet-h, 48vh) + 100px);
+    bottom: var(--sheet-h, 48vh);
   }
 }
 

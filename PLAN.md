@@ -122,7 +122,8 @@ TODO, carried forward:
 - [ ] Owner review: check and correct the drafted place names in `content/days.yaml` (some are hamlets or parishes), then `uv run swcp tracks`.
 
 ### Phase 5: Elevation profile and stats ✅ (awaiting review)
-- [x] Canvas elevation card (`web/src/profile.ts`, no chart library) at the bottom of the map: whole walk with day bands and the walked part highlighted; tweens to the active day (x in miles from the day's start, y in feet). Driven by the same `setStory` hook as the route, so it follows scrolling, Play and the draw-in.
+- [x] Canvas elevation chart (`web/src/profile.ts`, no chart library) inside the active story section, so it takes no map space: whole walk in the intro and finale, the day under each day's stats (hidden on rest days). Walked part highlighted; tweens between views (x in miles from the day's start, y in feet). Driven by the same `setStory` hook as the route, so it follows scrolling, Play and the draw-in.
+- [x] Desktop: the « button folds the story panel to a small rail (▶ and ») to free up the map; open by default.
 - [x] Hover (or touch-drag) the profile → marker on the map; hover the route on the map → cursor on the profile.
 - [x] Finale "By the numbers": Everests (4.2×), hours on the move, average day, longest/hilliest day, highest point; clickable per-day bars for miles and feet.
 - [x] Check: hover sync both ways; numbers checked against stats.json (36,798 m / 8,849 m = 4.2; 875,472 s ≈ 243 h; 1,132 km / 47 ≈ 15.0 mi a day). The profile's highest point (~988 ft) is barometric, so a little under the OS figure for Great Hangman (318 m).

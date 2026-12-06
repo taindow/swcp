@@ -18,6 +18,7 @@ async function main() {
   const elevation = new ElevationProfile(document.getElementById("profile")!, profile, days, map);
   new Story(map, [...layers, elevation], days, stats, routeBounds(route), (day) => highlightDay(map, day), {
     keepCamera: devView,
+    onSection: (el) => elevation.mountIn(el),
   });
 }
 

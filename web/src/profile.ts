@@ -1,4 +1,5 @@
-// Elevation profile: a small card at the bottom of the map. It shows the whole walk (walked
+// Elevation profile: a slim chart that lives inside the active story section (under the
+// day's stats; the whole walk in the intro and finale). It shows the whole walk (walked
 // part highlighted) or zooms to the active day, following the story through the same
 // setStory(reveal, active) hook as the route layers. Hovering (or touch-dragging) the
 // profile puts a marker on the map, and hovering the route on the map puts a cursor here.
@@ -11,7 +12,7 @@ import type { GeoJSONSource, Map } from "maplibre-gl";
 import type { DayRecord, Profile } from "./data";
 import { kmToMiles, mToFeet } from "./units";
 
-const PAD = { left: 48, right: 12, top: 24, bottom: 18 };
+const PAD = { left: 40, right: 4, top: 6, bottom: 16 };
 const TWEEN_MS = 700;
 const ACCENT = "#d24e2a";
 const INK = "#2f2b25";
@@ -38,7 +39,6 @@ interface View {
 export class ElevationProfile {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private title: HTMLElement;
   private total: number;
   private view: View;
   private from?: View;
@@ -53,14 +53,13 @@ export class ElevationProfile {
   private hoverFrame = 0;
 
   constructor(
-    root: HTMLElement,
+    private root: HTMLElement,
     private profile: Profile,
     days: DayRecord[],
     private map: Map,
   ) {
     this.canvas = root.querySelector("canvas")!;
     this.ctx = this.canvas.getContext("2d")!;
-    this.title = root.querySelector(".profile-title")!;
     this.total = (profile.ele.length - 1) * (profile.step_m / 1000);
     for (const d of profile.days) this.dayIndex.set(d.day, d);
     for (const d of days) this.dayRec.set(d.day, d);
@@ -86,7 +85,23 @@ export class ElevationProfile {
     this.canvas.addEventListener("pointerleave", () => this.setCursor(null));
     map.on("mousemove", this.onMapMove);
     map.getCanvas().addEventListener("mouseleave", () => this.setCursor(null));
-    root.hidden = false;
+    this.draw();
+  }
+
+  /** Move the chart into a story section (after its stats), or hide it (null). */
+  mountIn(section: HTMLElement | null) {
+    if (!section) {
+      this.root.hidden = true;
+      this.setCursor(null);
+      return;
+    }
+    const anchor = section.querySelector(".profile-slot");
+    if (!anchor) {
+      this.root.hidden = true;
+      return;
+    }
+    if (this.root.parentElement !== anchor) anchor.append(this.root);
+    this.root.hidden = false;
     this.draw();
   }
 
@@ -114,7 +129,6 @@ export class ElevationProfile {
         if (t < 1) this.anim = requestAnimationFrame(tick);
       };
       this.anim = requestAnimationFrame(tick);
-      this.setTitle();
     }
     this.draw();
   }
@@ -142,11 +156,6 @@ export class ElevationProfile {
     lo = Math.min(0, lo);
     hi = Math.max(hi, lo + 100);
     return { x0, x1, y0: lo, y1: hi + (hi - lo) * 0.12 };
-  }
-
-  private setTitle() {
-    const d = this.active ? this.dayRec.get(this.active) : undefined;
-    this.title.textContent = d ? `Day ${d.day} elevation` : "Elevation, Poole to Minehead";
   }
 
   // ---------------------------------------------------------------- geometry
@@ -198,7 +207,7 @@ export class ElevationProfile {
     ctx.textAlign = "right";
     const ft0 = mToFeet(y0);
     const ft1 = mToFeet(y1);
-    const fStep = niceStep(ft1 - ft0, 3);
+    const fStep = niceStep(ft1 - ft0, 2);
     const fTop = Math.floor(ft1 / fStep) * fStep;
     for (let f = Math.ceil(ft0 / fStep) * fStep; f <= ft1; f += fStep) {
       f = Math.round(f) + 0; // no "-0"
@@ -306,17 +315,6 @@ export class ElevationProfile {
       ctx.setLineDash([]);
     }
 
-    // Day numbers along the top when showing the whole walk (every 5th, plus the ends).
-    if (!zoomed) {
-      ctx.fillStyle = MUTED;
-      ctx.textBaseline = "bottom";
-      ctx.font = "500 9px Inter, system-ui, sans-serif";
-      for (const d of this.profile.days) {
-        if (d.day % 5) continue;
-        ctx.fillText(String(d.day), X((d.km_start + d.km_end) / 2), p.y - 2);
-      }
-    }
-
     // Cursor.
     if (this.cursorKm !== null && this.cursorKm >= x0 && this.cursorKm <= x1) {
       const m = this.eleAt(this.cursorKm);
@@ -342,7 +340,7 @@ export class ElevationProfile {
       const tw = ctx.measureText(label).width;
       const lx = Math.min(p.x + p.w - tw - 6, Math.max(p.x + 2, x + 8));
       ctx.fillStyle = "rgb(248 244 236 / 0.92)";
-      ctx.fillRect(lx - 4, p.y - 1, tw + 8, 15);
+      ctx.fillRect(lx - 4, p.y, tw + 8, 15);
       ctx.fillStyle = INK;
       ctx.textAlign = "left";
       ctx.textBaseline = "top";

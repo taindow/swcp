@@ -72,6 +72,7 @@ export class Story {
   private timeline: HTMLElement;
   private playBtn: HTMLButtonElement;
   private suppressCamera: boolean;
+  private onSection?: (el: HTMLElement | null) => void;
 
   constructor(
     private map: Map,
@@ -80,16 +81,18 @@ export class Story {
     private stats: Stats,
     private overview: LngLatBoundsLike,
     private onActiveDay: (day: number) => void,
-    opts: { keepCamera?: boolean } = {},
+    opts: { keepCamera?: boolean; onSection?: (el: HTMLElement | null) => void } = {},
   ) {
     this.root = document.getElementById("story")!;
     this.scroller = this.root.querySelector(".story-scroll")!;
     this.timeline = this.root.querySelector(".timeline")!;
     this.playBtn = this.root.querySelector(".play")!;
     this.suppressCamera = !!opts.keepCamera;
+    this.onSection = opts.onSection;
     this.build();
     this.buildTimeline();
     this.setupSheet();
+    this.setupCollapse();
     this.playBtn.addEventListener("click", () => (this.playing ? this.stop() : this.play()));
     for (const ev of ["wheel", "touchstart", "keydown"]) {
       this.scroller.addEventListener(ev, () => this.stop(), { passive: true });
@@ -121,6 +124,7 @@ export class Story {
         <div><dt>${UNIT.elevation} climbed</dt><dd>${feet(s.strava_ascent_m)}</dd></div>
         <div><dt>days walking</dt><dd>${s.walking_days}</dd></div>
       </dl>
+      <div class="profile-slot"></div>
       <p class="hint">Scroll to walk it day by day, or <button type="button" class="link play-inline">play the journey</button>.</p>`;
     intro.querySelector(".play-inline")!.addEventListener("click", () => this.play());
     this.add({ kind: "intro", id: "start", el: intro });
@@ -152,6 +156,7 @@ export class Story {
       <h2>Minehead. I made it!!</h2>
       <p>${miles(s.strava_distance_km)} ${UNIT.distanceLong} and ${feet(s.strava_ascent_m)} ${UNIT.elevationLong} of climbing
       over ${s.walking_days} walking days, from South Haven Point to the sculpture on Minehead seafront.</p>
+      <div class="profile-slot"></div>
       <h3>By the numbers</h3>
       <dl class="facts">
         <div><dt>Everest</dt><dd>${(s.strava_ascent_m / 8849).toFixed(1)}×</dd><p>its height, climbed</p></div>
@@ -212,6 +217,7 @@ export class Story {
         <div><dt>moving</dt><dd>${duration(d.strava.moving_s)}</dd></div>
         <div><dt>set off</dt><dd>${d.start_time}</dd></div>
       </dl>
+      <div class="profile-slot"></div>
       ${d.description ? `<div class="caption">${paragraphs(d.description)}</div>` : ""}
       <p class="links">${strava}</p>`;
     return el;
@@ -313,6 +319,7 @@ export class Story {
 
   private activate(s: Section, instant = false) {
     this.active = s;
+    this.onSection?.(s.kind === "rest" ? null : s.el);
     for (const x of this.sections) x.el.classList.toggle("is-active", x === s);
     for (const b of this.timeline.querySelectorAll<HTMLElement>(".tick")) {
       b.classList.toggle("is-active", b.dataset.target === s.id);
@@ -370,13 +377,23 @@ export class Story {
   // ------------------------------------------------------------------ camera
 
   private padding(): PaddingOptions {
-    // Keep the route clear of the elevation card too (it sits above the sheet on phones).
-    const card = document.getElementById("profile");
-    const cardTop = card && !card.hidden ? card.getBoundingClientRect().top : window.innerHeight;
     if (MOBILE.matches) {
-      return { top: 70, right: 50, left: 30, bottom: window.innerHeight - cardTop + 16 };
+      return { top: 70, right: 50, left: 30, bottom: this.root.getBoundingClientRect().height + 20 };
     }
-    return { top: 60, right: 70, bottom: window.innerHeight - cardTop + 24, left: this.root.getBoundingClientRect().right + 40 };
+    return { top: 60, right: 70, bottom: 50, left: this.root.getBoundingClientRect().right + 40 };
+  }
+
+  /** Desktop: fold the panel down to a small rail (and back), reframing the map either way. */
+  private setupCollapse() {
+    const btn = this.root.querySelector<HTMLButtonElement>(".collapse")!;
+    btn.addEventListener("click", () => {
+      const collapsed = this.root.classList.toggle("is-collapsed");
+      btn.title = collapsed ? "Show the story" : "Hide the story";
+      btn.setAttribute("aria-label", btn.title);
+      btn.setAttribute("aria-expanded", String(!collapsed));
+      // Reframe once the panel has finished resizing.
+      window.setTimeout(() => this.active && this.frame(this.active, true), 280);
+    });
   }
 
   private frame(s: Section, animate: boolean) {
