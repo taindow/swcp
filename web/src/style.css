@@ -73,11 +73,6 @@ body {
   font-variation-settings: "SOFT" 50;
 }
 
-.title-card h1 em {
-  font-style: italic;
-  font-weight: 400;
-}
-
 .title-card .dates {
   margin: 8px 0 14px;
   color: var(--muted);
@@ -147,6 +142,16 @@ body {
   border-radius: 10px !important;
   background: color-mix(in srgb, var(--paper) 92%, transparent) !important;
   box-shadow: 0 2px 12px rgb(60 45 20 / 0.12) !important;
+}
+
+.swcp-ctrl {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+
+.swcp-ctrl.active {
+  color: var(--accent);
 }
 
 .maplibregl-ctrl-group button + button {

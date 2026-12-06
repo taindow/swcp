@@ -255,7 +255,7 @@ export function basemapStyle(): StyleSpecification {
         filter: ["all", cls("peak"), ["has", "name"]],
         minzoom: 11.5,
         layout: {
-          "text-field": ["concat", "▲ ", name, ["case", ["has", "ele"], ["concat", "\n", ["to-string", ["get", "ele"]], " m"], ""]],
+          "text-field": ["concat", "▲ ", name, ["case", ["has", "ele_ft"], ["concat", "\n", ["to-string", ["get", "ele_ft"]], " ft"], ""]],
           "text-font": FONT.regular,
           "text-size": 10,
           "text-anchor": "top",

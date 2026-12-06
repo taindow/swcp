@@ -98,7 +98,13 @@ TODO, carried forward:
 - [x] Numbered day beads (from z7.5, labels from z9.5) and START / FINISH markers.
 - [x] Fraunces (headings, numbers) and Inter (UI) via Google Fonts. Map labels use Noto Sans (the only glyphs OpenFreeMap serves).
 - [x] Sky/fog tuned to the palette, a paper-toned vignette, restyled controls, collapsed attribution, favicon.
-- [ ] Owner review locally, then iterate.
+- [x] Review round 1:
+  - title all upright;
+  - **miles and feet** everywhere (`units.ts`; imperial scale bar; peak heights from `ele_ft`);
+  - **satellite toggle** (Esri World Imagery under a translucent sea tint; roads, paths and buildings hidden; bluer sky);
+  - **3D terrain only when tilted** (≥10° on, <6° off) so the flat view draws a crisp line;
+  - `dem://` protocol fills Mapterhorn's empty sea tiles with flat sea level (no false slopes at sea in 3D).
+- [ ] Further owner review.
 
 ### Phase 4: Story mode
 - [ ] Layout: map full-bleed. Story panel on the left (desktop) or a draggable bottom sheet (mobile).

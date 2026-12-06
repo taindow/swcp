@@ -4,8 +4,8 @@ import {
   Map,
   NavigationControl,
   ScaleControl,
-  TerrainControl,
   setWorkerUrl,
+  type SkySpecification,
 } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre 6 loads its worker from a sibling file; let Vite emit it and tell MapLibre where.
@@ -13,14 +13,18 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { FeatureCollection, Point } from "geojson";
 
 import { PALETTE, basemapStyle } from "./basemap";
+import { SatelliteControl, Terrain3DControl } from "./controls";
+import { registerDemProtocol } from "./dem";
 import type { DayRecord, Route } from "./data";
 
 setWorkerUrl(workerUrl);
+registerDemProtocol();
 
 // Free, keyless terrain. Fallback: AWS Terrain Tiles
 //   tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"], tileSize: 256
 const DEM = {
-  tiles: ["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"],
+  // dem:// fills Mapterhorn's empty sea tiles with flat sea level (see dem.ts).
+  tiles: ["dem://tiles.mapterhorn.com/{z}/{x}/{y}.webp"],
   tileSize: 512,
   encoding: "terrarium" as const,
   maxzoom: 14,
@@ -36,7 +40,51 @@ const BATHYMETRY = {
   attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank">Terrain Tiles</a>',
 };
 
+// Esri World Imagery: sharp aerial photography, keyless. (Free alternative: EOX Sentinel-2
+// cloudless at 10 m/px, which is soft at coastal zooms.)
+const SATELLITE = {
+  tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+  tileSize: 256,
+  maxzoom: 19,
+  attribution:
+    'Imagery © <a href="https://www.esri.com/" target="_blank">Esri</a>, Maxar, Earthstar Geographics, and the GIS User Community',
+};
+
+/**
+ * Satellite mode: imagery sits *under* the sea fill, which becomes a translucent deep teal.
+ * Inshore colour (turquoise coves) still shows through, while the seams between Esri's
+ * offshore photos (sun glint, mismatched captures) are muted.
+ */
+function applySatelliteLook(map: Map, on: boolean) {
+  map.setPaintProperty("water", "fill-color", on ? "#2c5462" : PALETTE.water);
+  map.setPaintProperty("water", "fill-opacity", on ? 0.5 : 1);
+  map.setLayoutProperty("bathymetry", "visibility", on ? "none" : "visible");
+  map.setSky(on ? SKY_SATELLITE : SKY);
+}
+
+// Drawn basemap layers hidden while the satellite imagery is showing.
+const HIDDEN_ON_SATELLITE = ["waterway", "buildings", "path", "road-minor", "road-major-casing", "road-major", "rail"];
+
 const TERRAIN_EXAGGERATION = 1.4;
+
+const SKY: SkySpecification = {
+  "sky-color": "#c3d6de",
+  "horizon-color": "#efe9dd",
+  "fog-color": PALETTE.land,
+  "sky-horizon-blend": 0.7,
+  "horizon-fog-blend": 0.6,
+  "fog-ground-blend": 0.25,
+  "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 10, 1, 12, 0],
+};
+
+// Aerial imagery is darker: a hazier, bluer horizon sits better with it.
+const SKY_SATELLITE: SkySpecification = {
+  ...SKY,
+  "sky-color": "#a9c4d4",
+  "horizon-color": "#dfe6ea",
+  "fog-color": "#c9d5da",
+  "fog-ground-blend": 0.4,
+};
 
 /** One colour for the whole walk. */
 export const COLORS = {
@@ -66,11 +114,17 @@ export async function createMap(container: string): Promise<Map> {
 
   map.addControl(new AttributionControl({ compact: true }), "bottom-right");
   map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
-  map.addControl(new TerrainControl({ source: "terrain", exaggeration: TERRAIN_EXAGGERATION }), "top-right");
-  map.addControl(new ScaleControl({ unit: "metric" }), "bottom-left");
+  const terrain3d = new Terrain3DControl("terrain", TERRAIN_EXAGGERATION);
+  map.addControl(terrain3d, "top-right");
+  map.addControl(
+    new SatelliteControl("satellite", HIDDEN_ON_SATELLITE, (on) => applySatelliteLook(map, on)),
+    "top-right",
+  );
+  map.addControl(new ScaleControl({ unit: "imperial" }), "bottom-left");
 
   await map.once("load");
   addTerrain(map);
+  terrain3d.refresh();
   // Start with the attribution collapsed to its ⓘ button (it opens expanded by default).
   map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
   return map;
@@ -123,16 +177,20 @@ function addTerrain(map: Map) {
     "water",
   );
 
-  map.setTerrain({ source: "terrain", exaggeration: TERRAIN_EXAGGERATION });
-  map.setSky({
-    "sky-color": "#c3d6de",
-    "horizon-color": "#efe9dd",
-    "fog-color": PALETTE.land,
-    "sky-horizon-blend": 0.7,
-    "horizon-fog-blend": 0.6,
-    "fog-ground-blend": 0.25,
-    "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 10, 1, 12, 0],
-  });
+  map.addSource("satellite", { type: "raster", ...SATELLITE });
+  map.addLayer(
+    {
+      id: "satellite",
+      type: "raster",
+      source: "satellite",
+      layout: { visibility: "none" },
+      paint: { "raster-saturation": -0.12, "raster-contrast": 0.04, "raster-fade-duration": 200 },
+    },
+    "water",
+  );
+
+  // 3D terrain itself is switched on/off by Terrain3DControl, following the camera pitch.
+  map.setSky(SKY);
 }
 
 export function addRoute(map: Map, route: Route, days: DayRecord[]) {

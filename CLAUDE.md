@@ -21,6 +21,8 @@ A personal webmap of my South West Coast Path walk (Poole â†’ Minehead, 13 Jun â
 ## Conventions
 
 - Route is drawn in a **single accent colour** for all days (no per-day colouring).
+- **Display units are miles and feet** (via `web/src/units.ts`). Data files stay metric (km, m).
 - Display Strava's distance/ascent figures. Our barometric ascent is only for the profile shape.
+- 3D terrain is on only when the map is tilted (`Terrain3DControl`), because draped lines stretch on steep slopes in a flat view.
 - Pin npm dependencies to exact versions released at least two weeks earlier.
 - MapLibre 6 needs `setWorkerUrl()` with the worker imported via `?url` (see `web/src/map.ts`).

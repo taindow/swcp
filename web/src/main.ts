@@ -2,6 +2,7 @@ import "./style.css";
 
 import { loadDays, loadRoute, loadStats, type Stats } from "./data";
 import { addRoute, createMap, routeBounds } from "./map";
+import { feet, miles, UNIT } from "./units";
 
 const fmtDate = (iso: string) =>
   new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long" });
@@ -10,8 +11,8 @@ function renderTitle(stats: Stats) {
   const el = document.getElementById("title")!;
   el.querySelector(".dates")!.textContent = `${fmtDate(stats.start_date)} – ${fmtDate(stats.end_date)} 2026 · ${stats.calendar_days} days`;
   const items: [string, string][] = [
-    [stats.strava_distance_km.toLocaleString("en-GB", { maximumFractionDigits: 0 }), "km"],
-    [stats.strava_ascent_m.toLocaleString("en-GB"), "m climbed"],
+    [miles(stats.strava_distance_km), UNIT.distanceLong],
+    [feet(stats.strava_ascent_m), `${UNIT.elevation} climbed`],
     [String(stats.walking_days), "days walking"],
   ];
   el.querySelector(".stats")!.innerHTML = items
