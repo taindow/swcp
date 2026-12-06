@@ -137,7 +137,7 @@ Decision: no elevation chart. A floating card took too much map, and inside the 
 - [x] `content/photos.yaml`: `hide`, `reviewed`, `place` (id: [lon, lat]), `captions`.
 - [x] WebP: thumb 480 px (q72) and large 1920 px (q80), EXIF stripped; only photos not hidden are published, stale files removed. `photos.json`: id, day, time, w/h, lon/lat, caption.
 - [x] Map: orange teardrop camera pins with a cream rim, tip at the spot (orange count pills where photos cluster), hidden in the whole-coast view (zoom < 9); click a group to zoom in, a pin for a speech-bubble popup (larger photo, day and time, ‹ › through that day's photos, click to enlarge). Other days' pins fade while a day is selected.
-- [x] Story: a scrollable strip of each day's photos.
+- [x] Story: a scrollable strip of each day's photos; clicking one flies to where it was taken and opens its popup (unplaced photos open the viewer).
 - [x] Viewer (PhotoSwipe 5.4.4) as a framed box over the map beside the story panel (above the sheet on phones), page dimmed around it, click outside or Esc to close; swipe through all photos in trip order; caption shows day, date, time (+ caption); "show on map" flies there.
 - [ ] Owner: run `uv run swcp pick`, then `uv run swcp photos`, then commit `web/public/photos/` (published images are committed only after picking, to keep deleted duplicates out of git history).
 

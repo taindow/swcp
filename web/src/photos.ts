@@ -108,6 +108,21 @@ export class Photos {
     }
   }
 
+  /** Fly to where a photo was taken and open its popup (unplaced photos open the viewer). */
+  focus(index: number) {
+    const p = this.photos[index];
+    if (p.lon === undefined || p.lat === undefined) return this.open(index);
+    this.popup?.remove();
+    this.map.flyTo({
+      center: [p.lon, p.lat],
+      zoom: Math.max(this.map.getZoom(), 15.5),
+      pitch: Math.max(this.map.getPitch(), 50),
+      duration: 1800,
+      essential: true,
+    });
+    this.map.once("moveend", () => this.showPopup(index));
+  }
+
   /** Placed photos from the same day, in time order (for stepping in the popup). */
   private dayPlaced(day: number) {
     return this.photos.map((p, i) => [p, i] as const).filter(([p]) => p.day === day && p.lon !== undefined).map(([, i]) => i);

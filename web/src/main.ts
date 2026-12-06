@@ -28,7 +28,7 @@ async function main() {
       highlightDay(map, day);
       photos.setActiveDay(day);
     },
-    { keepCamera: devView, photos: photoList, openPhoto: (i) => photos.open(i) },
+    { keepCamera: devView, photos: photoList, openPhoto: (i) => photos.focus(i) },
   );
   addRouteHover(map, profile, days, (day) => story.selectDay(day));
 }
