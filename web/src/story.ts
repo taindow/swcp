@@ -504,25 +504,29 @@ export class Story {
   // ------------------------------------------------------------------ mobile sheet
 
   /**
-   * Phone bottom sheet: drag the handle or the top bar (not its buttons) between three sizes.
-   * While dragging, the sheet slides with transform only (no relayout of the story per finger
-   * move); its height is committed once it settles. A flick goes to the next size that way.
+   * Phone bottom sheet: drag the handle or the top bar (not its buttons) and it stays where
+   * you leave it, between a minimum (the bar stays visible) and ~90% of the screen. Tapping
+   * the handle tucks it down to the minimum and back. While dragging it slides with
+   * transform only (no relayout of the story per finger move); the height is committed on release.
    */
   private setupSheet() {
     const root = this.root;
     const handle = root.querySelector<HTMLElement>(".sheet-handle")!;
     const bar = root.querySelector<HTMLElement>(".story-bar")!;
-    const FRACTIONS = [0.24, 0.48, 0.86];
-    // Sizes in px from the *largest* viewport height seen, so the address bar showing or
+    // Heights in px from the *largest* viewport height seen, so the address bar showing or
     // hiding doesn't resize the sheet.
     let vh = window.innerHeight;
-    const snaps = () => FRACTIONS.map((f) => Math.round(f * vh));
-    let snap = 1;
+    const minH = () => Math.max(110, Math.round(0.16 * vh));
+    const maxH = () => Math.round(0.9 * vh);
+    const clamp = (h: number) => Math.min(maxH(), Math.max(minH(), h));
+    let frac = 0.48; // sheet height as a fraction of the viewport
+    let restoreFrac = frac; // where a tap on the handle brings it back to
+    const height = () => clamp(frac * vh);
     const apply = () => {
-      const h = snaps()[snap];
       // On the root so the map controls can sit above the sheet too.
-      document.documentElement.style.setProperty("--sheet-h", `${h}px`);
-      document.documentElement.classList.toggle("sheet-tall", snap === 2);
+      document.documentElement.style.setProperty("--sheet-h", `${height()}px`);
+      // Near full height there's no room left for the map controls.
+      document.documentElement.classList.toggle("sheet-tall", height() > 0.62 * vh);
     };
     apply();
     window.addEventListener("resize", () => {
@@ -533,68 +537,18 @@ export class Story {
       }
     });
 
-    let drag: { id: number; el: HTMLElement; y0: number; h0: number; hi: number; h: number; moved: boolean; trail: [number, number][] } | null = null;
-
-    const onDown = (e: PointerEvent) => {
-      if (!MOBILE.matches || drag || (e.target as HTMLElement).closest("button, a")) return;
-      const el = e.currentTarget as HTMLElement;
-      const h0 = snaps()[snap];
-      const hi = snaps()[2];
-      drag = { id: e.pointerId, el, y0: e.clientY, h0, hi, h: h0, moved: false, trail: [[e.timeStamp, e.clientY]] };
-      el.setPointerCapture(e.pointerId);
-      root.classList.remove("is-settling");
-      root.classList.add("is-dragging");
-      // Full height once, then slide it down so its top edge stays under the finger.
-      root.style.height = `${hi}px`;
-      root.style.transform = `translateY(${hi - h0}px)`;
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const [lo] = snaps();
-      drag.h = Math.min(drag.hi, Math.max(lo, drag.h0 + drag.y0 - e.clientY));
-      drag.moved ||= Math.abs(e.clientY - drag.y0) > 8;
-      drag.trail.push([e.timeStamp, e.clientY]);
-      if (drag.trail.length > 5) drag.trail.shift();
-      if (drag.moved) root.style.transform = `translateY(${drag.hi - drag.h}px)`;
-    };
-    const onEnd = (e: PointerEvent) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const d = drag;
-      drag = null;
-      const s = snaps();
-      const before = snap;
-      if (e.type === "pointercancel") {
-        // The browser took the gesture (e.g. a sideways swipe on the day strip): stay put.
-      } else if (!d.moved) {
-        // A tap on the handle cycles through the sizes; a tap elsewhere on the bar does nothing.
-        if (d.el === handle) snap = (snap + 1) % s.length;
-      } else {
-        const [t0, y0] = d.trail[0];
-        const v = (y0 - e.clientY) / Math.max(1, e.timeStamp - t0); // px/ms, + = up
-        if (Math.abs(v) > 0.45) {
-          const next = v > 0 ? s.findIndex((x) => x > d.h + 10) : s.reduce((last, x, i) => (x < d.h - 10 ? i : last), -1);
-          snap = next >= 0 ? next : v > 0 ? 2 : 0;
-        } else {
-          snap = s.reduce((best, x, i) => (Math.abs(x - d.h) < Math.abs(s[best] - d.h) ? i : best), 0);
-        }
-      }
-      const target = s[snap];
-      const shown = d.moved ? d.h : d.h0;
-      // Slide to the chosen size, then commit it as the real height (no height animation:
-      // the slide already did the moving).
-      root.classList.remove("is-dragging");
+    const settle = (from: number, to: number, hi: number) => {
       const commit = () => {
         root.classList.remove("is-settling");
         root.style.height = "";
         root.style.transform = "";
         apply();
-        if (snap !== before && this.active) this.frame(this.active, true);
+        if (Math.abs(to - from) > 40 && this.active) this.frame(this.active, true);
       };
-      if (REDUCED_MOTION.matches || Math.abs(target - shown) < 1) return commit();
+      if (REDUCED_MOTION.matches || Math.abs(to - from) < 1) return commit();
       root.classList.add("is-settling");
-      // Next frame, so the transition starts from where the finger left it.
       requestAnimationFrame(() => {
-        root.style.transform = `translateY(${d.hi - target}px)`;
+        root.style.transform = `translateY(${hi - to}px)`;
         let done = false;
         const once = () => {
           if (done) return;
@@ -605,6 +559,48 @@ export class Story {
         setTimeout(once, 400); // in case transitionend never fires
       });
     };
+
+    let drag: { id: number; el: HTMLElement; y0: number; h0: number; hi: number; h: number; moved: boolean } | null = null;
+
+    const onDown = (e: PointerEvent) => {
+      if (!MOBILE.matches || drag || (e.target as HTMLElement).closest("button, a")) return;
+      const el = e.currentTarget as HTMLElement;
+      const h0 = height();
+      const hi = maxH();
+      drag = { id: e.pointerId, el, y0: e.clientY, h0, hi, h: h0, moved: false };
+      el.setPointerCapture(e.pointerId);
+      root.classList.remove("is-settling");
+      root.classList.add("is-dragging");
+      // Full height once, then slide it down so its top edge stays under the finger.
+      root.style.height = `${hi}px`;
+      root.style.transform = `translateY(${hi - h0}px)`;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.h = clamp(drag.h0 + drag.y0 - e.clientY);
+      drag.moved ||= Math.abs(e.clientY - drag.y0) > 8;
+      if (drag.moved) root.style.transform = `translateY(${drag.hi - drag.h}px)`;
+    };
+    const onEnd = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag;
+      drag = null;
+      root.classList.remove("is-dragging");
+      let to = d.h0;
+      if (e.type === "pointercancel") {
+        // The browser took the gesture (e.g. a sideways swipe on the day strip): stay put.
+        to = d.h0;
+      } else if (d.moved) {
+        to = d.h; // stays exactly where it was let go
+        if (to > minH() + 20) restoreFrac = to / vh;
+      } else if (d.el === handle) {
+        // Tap on the handle: tuck down to the minimum, or back up to where it was.
+        to = d.h0 > minH() + 20 ? minH() : clamp(restoreFrac * vh);
+        if (d.h0 > minH() + 20) restoreFrac = d.h0 / vh;
+      }
+      frac = to / vh;
+      settle(d.moved ? d.h : d.h0, to, d.hi);
+    };
     for (const el of [handle, bar]) {
       el.addEventListener("pointerdown", onDown);
       el.addEventListener("pointermove", onMove);
@@ -612,6 +608,7 @@ export class Story {
       el.addEventListener("pointercancel", onEnd);
     }
   }
+
 
 
 }

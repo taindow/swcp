@@ -163,6 +163,7 @@ Decision: no elevation chart. A floating card took too much map, and inside the 
 - [x] Clicking the route selects the day in the story but keeps the camera; only the story panel moves the camera.
 - [x] Phone sheet: drag from the handle or the top bar, follows the finger via transform (no relayout per move), flick to the next size; map controls hidden at full height.
 - [x] Phone sheet jumps fixed: no height animation after the slide (it sprang to full height and back); a cancelled gesture (sideways swipe on the day strip) or a tap on the bar no longer resizes it (only a tap on the handle cycles); sizes in px from the tallest viewport so the address bar can't resize it; the day strip scrolls itself, not the page; the page can't scroll or bounce; the camera only re-frames on real resizes.
+- [x] Phone sheet is free-positioned: it stays wherever it's let go (between a minimum that keeps the bar visible and 90% of the screen), no snapping or flick; tapping the handle tucks it down and back.
 - [x] Security: picker server checks Host (DNS rebinding), Origin + JSON content type for writes (CSRF), rejects unknown groups. Workflow checkout without persisted credentials. No secrets in the repo; published WebP photos carry no EXIF/GPS; Strava text is escaped before insertion.
 
 ---
