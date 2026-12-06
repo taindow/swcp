@@ -423,8 +423,8 @@ body {
 .strip {
   display: flex;
   gap: 6px;
-  margin: 14px calc(-1 * var(--pad)) 0;
-  padding: 2px var(--pad) 6px;
+  margin: 14px 0 0;
+  padding: 2px 0 6px;
   overflow-x: auto;
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
@@ -496,7 +496,14 @@ body {
 
 /* The viewer as a framed box (position set from photos.ts), with the page dimmed around it. */
 .pswp.swcp-box {
-  --pswp-bg: #1b1814;
+  /* Same paper as the story panel, dark icons */
+  --pswp-bg: var(--paper);
+  --pswp-placeholder-bg: var(--line);
+  --pswp-icon-color: var(--ink);
+  --pswp-icon-color-secondary: var(--paper);
+  --pswp-icon-stroke-color: var(--paper);
+  --pswp-icon-stroke-width: 2px;
+  border: 1px solid var(--line);
   inset: auto;
   left: var(--box-l);
   top: var(--box-t);
@@ -535,9 +542,7 @@ body {
   place-items: center;
   color: var(--pswp-icon-color, #fff);
 }
-.pswp__button--swcp-map svg {
-  filter: drop-shadow(0 0 1px var(--pswp-icon-stroke-color, #4f4f4f));
-}
+
 
 /* PhotoSwipe caption */
 .pswp__swcp-caption {
@@ -546,8 +551,7 @@ body {
   right: 0;
   bottom: 0;
   padding: 14px 20px 14px;
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.55));
-  color: #f4efe6;
+  color: var(--muted);
   font-family: var(--sans);
   font-size: 0.88rem;
   text-align: center;
@@ -557,7 +561,12 @@ body {
   margin: 2px 0;
 }
 .pswp__swcp-caption b {
-  color: #ffb79f;
+  color: var(--accent);
+}
+.swcp-box .pswp__counter {
+  color: var(--muted);
+  text-shadow: none;
+  opacity: 1;
 }
 
 /* ---------------------------------------------------------------- collapsed panel */
