@@ -27,7 +27,8 @@ const DEM = {
   tiles: ["dem://tiles.mapterhorn.com/{z}/{x}/{y}.webp"],
   tileSize: 512,
   encoding: "terrarium" as const,
-  maxzoom: 14,
+  // ~1 m lidar-derived detail along the whole route (checked at every day's start).
+  maxzoom: 16,
   attribution: '<a href="https://mapterhorn.com/attribution" target="_blank">© Mapterhorn</a>',
 };
 
