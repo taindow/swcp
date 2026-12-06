@@ -397,22 +397,25 @@ body {
   color: var(--muted);
 }
 
-/* ---------------------------------------------------------------- elevation (in the panel) */
+/* ---------------------------------------------------------------- route hover label */
 
-.profile {
-  margin: 14px 0 0;
-  height: 64px;
+.route-tip .maplibregl-popup-content {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  box-shadow: 0 4px 16px rgb(60 45 20 / 0.18);
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
 }
-.profile canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: pan-y;
-  cursor: crosshair;
+.route-tip .maplibregl-popup-tip {
+  display: none;
 }
-.intro .profile,
-.finale .profile {
-  height: 58px;
+.route-tip b {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* ---------------------------------------------------------------- collapsed panel */

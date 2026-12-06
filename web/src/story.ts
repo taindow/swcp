@@ -72,7 +72,6 @@ export class Story {
   private timeline: HTMLElement;
   private playBtn: HTMLButtonElement;
   private suppressCamera: boolean;
-  private onSection?: (el: HTMLElement | null) => void;
 
   constructor(
     private map: Map,
@@ -81,14 +80,13 @@ export class Story {
     private stats: Stats,
     private overview: LngLatBoundsLike,
     private onActiveDay: (day: number) => void,
-    opts: { keepCamera?: boolean; onSection?: (el: HTMLElement | null) => void } = {},
+    opts: { keepCamera?: boolean } = {},
   ) {
     this.root = document.getElementById("story")!;
     this.scroller = this.root.querySelector(".story-scroll")!;
     this.timeline = this.root.querySelector(".timeline")!;
     this.playBtn = this.root.querySelector(".play")!;
     this.suppressCamera = !!opts.keepCamera;
-    this.onSection = opts.onSection;
     this.build();
     this.buildTimeline();
     this.setupSheet();
@@ -124,7 +122,6 @@ export class Story {
         <div><dt>${UNIT.elevation} climbed</dt><dd>${feet(s.strava_ascent_m)}</dd></div>
         <div><dt>days walking</dt><dd>${s.walking_days}</dd></div>
       </dl>
-      <div class="profile-slot"></div>
       <p class="hint">Scroll to walk it day by day, or <button type="button" class="link play-inline">play the journey</button>.</p>`;
     intro.querySelector(".play-inline")!.addEventListener("click", () => this.play());
     this.add({ kind: "intro", id: "start", el: intro });
@@ -156,7 +153,6 @@ export class Story {
       <h2>Minehead. I made it!!</h2>
       <p>${miles(s.strava_distance_km)} ${UNIT.distanceLong} and ${feet(s.strava_ascent_m)} ${UNIT.elevationLong} of climbing
       over ${s.walking_days} walking days, from South Haven Point to the sculpture on Minehead seafront.</p>
-      <div class="profile-slot"></div>
       <h3>By the numbers</h3>
       <dl class="facts">
         <div><dt>Everest</dt><dd>${(s.strava_ascent_m / 8849).toFixed(1)}×</dd><p>its height, climbed</p></div>
@@ -217,7 +213,6 @@ export class Story {
         <div><dt>moving</dt><dd>${duration(d.strava.moving_s)}</dd></div>
         <div><dt>set off</dt><dd>${d.start_time}</dd></div>
       </dl>
-      <div class="profile-slot"></div>
       ${d.description ? `<div class="caption">${paragraphs(d.description)}</div>` : ""}
       <p class="links">${strava}</p>`;
     return el;
@@ -270,6 +265,12 @@ export class Story {
     for (const s of this.sections) this.observer.observe(s.el);
   }
 
+  /** Go to a day from outside the panel (e.g. clicking the route on the map). */
+  selectDay(day: number) {
+    this.stop();
+    this.goTo(`day-${day}`, true);
+  }
+
   private goTo(id: string, smooth: boolean) {
     const s = this.sections.find((x) => x.id === id);
     if (!s) return;
@@ -319,7 +320,6 @@ export class Story {
 
   private activate(s: Section, instant = false) {
     this.active = s;
-    this.onSection?.(s.kind === "rest" ? null : s.el);
     for (const x of this.sections) x.el.classList.toggle("is-active", x === s);
     for (const b of this.timeline.querySelectorAll<HTMLElement>(".tick")) {
       b.classList.toggle("is-active", b.dataset.target === s.id);

@@ -2,7 +2,7 @@ import "./style.css";
 
 import { loadDays, loadProfile, loadRoute, loadStats } from "./data";
 import { addRoute, createMap, highlightDay, routeBounds } from "./map";
-import { ElevationProfile } from "./profile";
+import { addRouteHover } from "./routeHover";
 import { Story } from "./story";
 
 async function main() {
@@ -15,11 +15,10 @@ async function main() {
     loadProfile(),
   ]);
   const layers = addRoute(map, route, days);
-  const elevation = new ElevationProfile(document.getElementById("profile")!, profile, days, map);
-  new Story(map, [...layers, elevation], days, stats, routeBounds(route), (day) => highlightDay(map, day), {
+  const story = new Story(map, layers, days, stats, routeBounds(route), (day) => highlightDay(map, day), {
     keepCamera: devView,
-    onSection: (el) => elevation.mountIn(el),
   });
+  addRouteHover(map, profile, days, (day) => story.selectDay(day));
 }
 
 main().catch((err) => {
