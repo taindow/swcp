@@ -1,10 +1,11 @@
-// Photos: round thumbnails on the map (grouped into numbered bubbles when zoomed out), a
-// strip per day in the story, and a viewer (PhotoSwipe) in trip order. The viewer is a framed
+// Photos: a strip per day in the story; clicking one flies to its spot and opens a
+// speech-bubble popup. On the map only the current day's photos show, as tiny dots on the
+// route (nothing in the overview), so the route stays the focus. Also a viewer (PhotoSwipe) in trip order. The viewer is a framed
 // box over the map, beside the story panel (above the sheet on phones), not full screen.
 
 import PhotoSwipe from "photoswipe";
 import "photoswipe/style.css";
-import { Marker, Popup, type GeoJSONSource, type Map } from "maplibre-gl";
+import { Marker, Popup, type Map } from "maplibre-gl";
 
 import type { PhotoRecord } from "./data";
 
@@ -12,10 +13,6 @@ const BASE = import.meta.env.BASE_URL;
 export const thumbUrl = (p: PhotoRecord) => `${BASE}photos/thumb/${p.id}.webp`;
 const largeUrl = (p: PhotoRecord) => `${BASE}photos/large/${p.id}.webp`;
 const LARGE_PX = 1920;
-/** Photo pins only appear from about a day's scale; the whole-coast view stays clean. */
-const MIN_PIN_ZOOM = 9;
-const CAMERA = `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M9.2 4.5a1.5 1.5 0 0 0-1.3.8L7.2 6.6H5A2.5 2.5 0 0 0 2.5 9.1v8.4A2.5 2.5 0 0 0 5 20h14a2.5 2.5 0 0 0 2.5-2.5V9.1A2.5 2.5 0 0 0 19 6.6h-2.2l-.7-1.3a1.5 1.5 0 0 0-1.3-.8Zm2.8 4.4a4.3 4.3 0 1 1 0 8.6 4.3 4.3 0 0 1 0-8.6Zm0 2a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Z"/></svg>`;
-
 const when = (p: PhotoRecord) => {
   const d = new Date(p.time);
   const date = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" });
@@ -27,85 +24,33 @@ const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 export class Photos {
-  private markers = new globalThis.Map<string, { marker: Marker; day: number }>();
-  private frame = 0;
+  private markers: Marker[] = [];
   private activeDay = 0;
   private popup?: Popup;
 
   constructor(
     private map: Map,
     readonly photos: PhotoRecord[],
-  ) {
-    const features = photos.flatMap((p, i) =>
-      p.lon === undefined || p.lat === undefined
-        ? []
-        : [{ type: "Feature" as const, properties: { i }, geometry: { type: "Point" as const, coordinates: [p.lon, p.lat] } }],
-    );
-    map.addSource("photos", {
-      type: "geojson",
-      data: { type: "FeatureCollection", features },
-      cluster: true,
-      clusterRadius: 46,
-      clusterMaxZoom: 15,
-      clusterProperties: { first: ["min", ["get", "i"]] },
-    });
-    // Invisible layer so MapLibre loads the source; the visible markers are HTML.
-    map.addLayer({ id: "photos-anchor", type: "circle", source: "photos", paint: { "circle-opacity": 0, "circle-radius": 1 } });
-    const schedule = () => {
-      cancelAnimationFrame(this.frame);
-      this.frame = requestAnimationFrame(() => this.update());
-    };
-    map.on("moveend", schedule);
-    const toggle = () => map.getContainer().classList.toggle("hide-photo-pins", map.getZoom() < MIN_PIN_ZOOM);
-    map.on("zoom", toggle);
-    toggle();
-    map.on("sourcedata", (e) => e.sourceId === "photos" && e.isSourceLoaded && schedule());
-    schedule();
-  }
+  ) {}
 
-  /** Story: photos from other days fade back while a day is selected (0 = none). */
+  /** Story: show the selected day's photos as dots on the route (0 = none). */
   setActiveDay(day: number) {
+    if (day === this.activeDay) return;
     this.activeDay = day;
-    for (const { marker, day: d } of this.markers.values()) {
-      marker.getElement().classList.toggle("is-dim", !!day && d !== day);
-    }
-  }
-
-  private update() {
-    if (!this.map.getSource("photos")) return;
-    const seen = new Set<string>();
-    for (const f of this.map.querySourceFeatures("photos")) {
-      const props = f.properties as { cluster?: boolean; cluster_id?: number; point_count?: number; first?: number; i?: number };
-      const key = props.cluster ? `c${props.cluster_id}` : `p${props.i}`;
-      if (seen.has(key)) continue; // features repeat across tiles
-      seen.add(key);
-      if (this.markers.has(key)) continue;
-      const idx = (props.cluster ? props.first : props.i)!;
-      const photo = this.photos[idx];
+    for (const m of this.markers) m.remove();
+    this.markers = [];
+    this.photos.forEach((p, i) => {
+      if (p.day !== day || p.lon === undefined || p.lat === undefined) return;
       const el = document.createElement("button");
       el.type = "button";
-      el.className = props.cluster ? "photo-pin is-group" : "photo-pin";
-      el.innerHTML = props.cluster ? `${CAMERA}<span>${props.point_count}</span>` : `<i>${CAMERA}</i>`;
-      el.setAttribute("aria-label", props.cluster ? `${props.point_count} photos` : `Photo, ${when(photo)}`);
+      el.className = "photo-dot";
+      el.setAttribute("aria-label", `Photo, ${when(p)}`);
       el.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (props.cluster) this.expand(props.cluster_id!, (f.geometry as GeoJSON.Point).coordinates as [number, number], idx);
-        else this.showPopup(idx);
+        this.showPopup(i);
       });
-      // Single pins point at the spot (teardrop tip at the bottom); groups sit centred.
-      const marker = new Marker({ element: el, anchor: props.cluster ? "center" : "bottom" })
-        .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
-        .addTo(this.map);
-      const day = photo.day;
-      el.classList.toggle("is-dim", !!this.activeDay && day !== this.activeDay);
-      this.markers.set(key, { marker, day });
-    }
-    for (const [key, { marker }] of this.markers) {
-      if (!seen.has(key)) {
-        marker.remove();
-        this.markers.delete(key);
-      }
-    }
+      this.markers.push(new Marker({ element: el, anchor: "center" }).setLngLat([p.lon, p.lat]).addTo(this.map));
+    });
   }
 
   /** Fly to where a photo was taken and open its popup (unplaced photos open the viewer). */
@@ -177,14 +122,7 @@ export class Photos {
     el.style.setProperty("--pop-w", portrait ? "240px" : "300px");
   }
 
-  private async expand(clusterId: number, at: [number, number], first: number) {
-    const src = this.map.getSource("photos") as GeoJSONSource;
-    const zoom = await src.getClusterExpansionZoom(clusterId);
-    // Photos taken at the same spot never split apart: show the first in the popup instead
-    // (‹ › steps through the rest).
-    if (zoom > 15 || zoom <= this.map.getZoom()) return this.showPopup(first);
-    this.map.easeTo({ center: at, zoom: Math.max(zoom, this.map.getZoom() + 1), duration: 800 });
-  }
+
 
   /** Where the viewer box goes: the map area beside the story panel, capped to a sensible size. */
   private boxRect() {
