@@ -86,7 +86,7 @@ TODO, carried forward:
 - [x] Day 3 bus (Corfe → Wareham → Wool → Lulworth) drawn from `content/transfers.geojson`. That file holds hand-made routes, each matched to a day's gap by its endpoints.
 - [x] Checked with headless-Chrome screenshots: overview, Purbeck/bus, tilted Exmoor coast.
 
-### Phase 3: Design pass ✅ (awaiting review)
+### Phase 3: Design pass ✅
 - [x] Custom style in `web/src/basemap.ts` over OpenFreeMap vector tiles:
   - warm paper land with faint wood, heath and sand tints;
   - quiet white roads, footpaths dotted from z12.5;
@@ -104,6 +104,10 @@ TODO, carried forward:
   - **satellite toggle** (Esri World Imagery under a translucent sea tint; roads, paths and buildings hidden; bluer sky);
   - **3D terrain only when tilted** (≥10° on, <6° off) so the flat view draws a crisp line;
   - `dem://` protocol fills Mapterhorn's empty sea tiles with flat sea level (no false slopes at sea in 3D).
+- [x] Follow-ups:
+  - terrain to z16 (Mapterhorn, ~1 m lidar detail along the route);
+  - **route drawn as a true 3D screen-space line** (`web/src/routeLayer.ts`, a MapLibre custom WebGL layer): crisp at any tilt, zoom or basemap, never stretched. A stencil mask means it only draws where terrain is drawn (nothing floats in the sky). The lift above the ground scales with zoom, and the width tapers slightly with distance. Bus/ferry transfers use the same layer as round dots;
+  - **satellite is the default view**; the toggle remembers the viewer's choice (localStorage).
 - [ ] Further owner review.
 
 ### Phase 4: Story mode

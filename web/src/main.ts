@@ -1,8 +1,7 @@
 import "./style.css";
 
 import { loadDays, loadRoute, loadStats, type Stats } from "./data";
-import { addRoute, COLORS, createMap, routeBounds } from "./map";
-import { RouteLayer } from "./routeLayer";
+import { addRoute, createMap, routeBounds } from "./map";
 import { feet, miles, UNIT } from "./units";
 
 const fmtDate = (iso: string) =>
@@ -25,11 +24,6 @@ function renderTitle(stats: Stats) {
 async function main() {
   const [map, route, days, stats] = await Promise.all([createMap("map"), loadRoute(), loadDays(), loadStats()]);
   addRoute(map, route, days);
-  // PROTOTYPE: crisp 3D route via a custom WebGL layer; ?route=maplibre shows the original draped line.
-  if (new URLSearchParams(location.search).get("route") !== "maplibre") {
-    for (const id of ["route-glow", "route-casing", "route-line"]) map.setLayoutProperty(id, "visibility", "none");
-    map.addLayer(new RouteLayer(route, { core: COLORS.route, casing: COLORS.routeCasing, glow: COLORS.routeGlow }), "day-beads");
-  }
   renderTitle(stats);
   if (!location.hash) map.fitBounds(routeBounds(route), { padding: 60, duration: 0 });
 }

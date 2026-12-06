@@ -1,4 +1,4 @@
-// PROTOTYPE: the walked route as a true 3D line drawn by a MapLibre custom WebGL layer.
+// The route as a true 3D line drawn by a MapLibre custom WebGL layer.
 //
 // MapLibre drapes ordinary line layers over terrain as a texture, which stretches on
 // steep slopes and at oblique angles. Instead, each vertex here gets a height sampled
@@ -36,6 +36,14 @@ export interface RouteLayerStyle {
   glow: string;
 }
 
+export interface RouteLayerOptions {
+  id: string;
+  /** Which route segment kinds to draw (walk, ferry, bus, gap). */
+  kinds: string[];
+  /** Dotted line (transfers) instead of a solid glowing one. */
+  dotted?: boolean;
+}
+
 /** CSS-pixel widths by zoom, matching the draped style. */
 function widths(zoom: number) {
   const lerp = (z0: number, w0: number, z1: number, w1: number) =>
@@ -58,7 +66,9 @@ uniform float u_refW;       // clip-space w at the screen centre; farther vertic
 in vec3 a_a;                // segment start (or disc centre), relative to origin
 in vec3 a_b;                // segment end (unused for discs)
 in vec2 a_ext;              // segments: (t ∈ {0,1}, side ∈ {-1,1}); discs: corner ∈ [-1,1]²
+in float a_dist;            // distance along the path at this vertex, metres (for dots)
 out vec2 v_px;              // offset from the centreline, device px
+out float v_dist;
 out float v_hw;             // tapered half width, device px
 
 void main() {
@@ -66,6 +76,7 @@ void main() {
     gl_Position = vec4(a_ext, 1.0, 1.0);
     v_px = vec2(0.0);
     v_hw = 1e6;
+    v_dist = 0.0;
     return;
   }
   vec3 lift = vec3(0.0, 0.0, u_lift);
@@ -75,6 +86,7 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     v_px = vec2(0.0);
     v_hw = 0.0;
+    v_dist = 0.0;
     return;
   }
   // Gentle perspective taper: full width at (or nearer than) the screen centre, thinning to
@@ -99,6 +111,7 @@ void main() {
   }
   // Extrude in clip space: device px → NDC (×2/viewport), scaled by w to undo the divide.
   v_hw = hw;
+  v_dist = a_dist;
   p.xy += off * 2.0 / u_viewport * p.w;
   p.z -= u_depthBias * p.w;
   gl_Position = p;
@@ -108,12 +121,19 @@ const FS = `#version 300 es
 precision highp float;
 uniform vec4 u_color;       // straight (non-premultiplied) RGBA
 uniform float u_soft;       // 1 = glow falloff, 0 = solid with antialiased edge
+uniform float u_dotPeriod;  // > 0: draw round dots every this many device px along the line
+uniform float u_mPerPx;     // metres per device px at the screen centre
 in vec2 v_px;
 in float v_hw;
+in float v_dist;
 out vec4 fragColor;
 
 void main() {
   float d = length(v_px);
+  if (u_dotPeriod > 0.0) {
+    float along = mod(v_dist / u_mPerPx, u_dotPeriod) - 0.5 * u_dotPeriod;
+    d = length(vec2(along, v_px.x));
+  }
   float a = u_soft > 0.5
     ? pow(1.0 - smoothstep(0.0, v_hw, d), 1.6)
     : 1.0 - smoothstep(v_hw - 1.0, v_hw + 0.5, d);
@@ -125,6 +145,7 @@ void main() {
 interface Path {
   lonlat: [number, number][];
   z: Float64Array; // metres
+  dist: Float64Array; // cumulative metres along the path
 }
 
 function densify(coords: [number, number][], maxM: number): [number, number][] {
@@ -147,7 +168,7 @@ function compile(gl: WebGL2RenderingContext, type: number, src: string) {
 }
 
 export class RouteLayer implements CustomLayerInterface {
-  readonly id = "route-3d";
+  readonly id: string;
   readonly type = "custom" as const;
   readonly renderingMode = "3d" as const;
 
@@ -168,12 +189,20 @@ export class RouteLayer implements CustomLayerInterface {
   private colors: { core: RGBA; casing: RGBA; glow: RGBA };
   private pending = 0;
 
-  constructor(route: Route, style: RouteLayerStyle) {
+  private dotted: boolean;
+
+  constructor(route: Route, style: RouteLayerStyle, opts: RouteLayerOptions) {
+    this.id = opts.id;
+    this.dotted = !!opts.dotted;
     this.paths = route.features
-      .filter((f) => f.properties.kind === "walk")
+      .filter((f) => opts.kinds.includes(f.properties.kind))
       .map((f) => {
         const lonlat = densify(f.geometry.coordinates as [number, number][], DENSIFY_M);
-        return { lonlat, z: new Float64Array(lonlat.length) };
+        const dist = new Float64Array(lonlat.length);
+        for (let i = 1; i < lonlat.length; i++) {
+          dist[i] = dist[i - 1] + haversineM(lonlat[i - 1][1], lonlat[i - 1][0], lonlat[i][1], lonlat[i][0]);
+        }
+        return { lonlat, z: new Float64Array(lonlat.length), dist };
       });
     // Positions are uploaded relative to this origin to keep float32 precision at high zoom.
     const all = this.paths.flatMap((p) => p.lonlat);
@@ -216,7 +245,7 @@ export class RouteLayer implements CustomLayerInterface {
     const vao = gl.createVertexArray()!;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    const stride = 8 * 4; // a_a(3) a_b(3) a_ext(2)
+    const stride = 9 * 4; // a_a(3) a_b(3) a_ext(2) a_dist(1)
     const attr = (name: string, size: number, offset: number) => {
       const loc = gl.getAttribLocation(prog, name);
       gl.enableVertexAttribArray(loc);
@@ -225,6 +254,7 @@ export class RouteLayer implements CustomLayerInterface {
     attr("a_a", 3, 0);
     attr("a_b", 3, 3);
     attr("a_ext", 2, 6);
+    attr("a_dist", 1, 8);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idx);
     gl.bindVertexArray(null);
     return vao;
@@ -261,8 +291,8 @@ export class RouteLayer implements CustomLayerInterface {
       segs += p.lonlat.length - 1;
       verts += p.lonlat.length;
     }
-    const seg = new Float32Array(segs * 4 * 8);
-    const disc = new Float32Array(verts * 4 * 8);
+    const seg = new Float32Array(segs * 4 * 9);
+    const disc = new Float32Array(verts * 4 * 9);
     let si = 0;
     let di = 0;
     const SEG_EXT = [[0, -1], [0, 1], [1, -1], [1, 1]];
@@ -274,13 +304,13 @@ export class RouteLayer implements CustomLayerInterface {
       });
       for (let i = 0; i < m.length; i++) {
         for (const [ex, ey] of DISC_EXT) {
-          disc.set([...m[i], ...m[i], ex, ey], di);
-          di += 8;
+          disc.set([...m[i], ...m[i], ex, ey, 0], di);
+          di += 9;
         }
         if (i === 0) continue;
         for (const [t, side] of SEG_EXT) {
-          seg.set([...m[i - 1], ...m[i], t, side], si);
-          si += 8;
+          seg.set([...m[i - 1], ...m[i], t, side, t ? p.dist[i] : p.dist[i - 1]], si);
+          si += 9;
         }
       }
     }
@@ -357,6 +387,9 @@ export class RouteLayer implements CustomLayerInterface {
     const uHalf = gl.getUniformLocation(prog, "u_halfWidth");
     const uColor = gl.getUniformLocation(prog, "u_color");
     const uSoft = gl.getUniformLocation(prog, "u_soft");
+    const uDot = gl.getUniformLocation(prog, "u_dotPeriod");
+    gl.uniform1f(gl.getUniformLocation(prog, "u_mPerPx"), metresPerPx / dpr);
+    gl.uniform1f(uDot, 0);
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -404,9 +437,17 @@ export class RouteLayer implements CustomLayerInterface {
         gl.drawElements(gl.TRIANGLES, this.discCount, gl.UNSIGNED_INT, 0);
       }
     };
-    pass(w.glow / 2, this.colors.glow, true, false);
-    pass(w.casing / 2, this.colors.casing, false, true);
-    pass(w.core / 2, this.colors.core, false, true);
+    if (this.dotted) {
+      // Round dots: a cream halo dot, then the coloured dot on top.
+      const r = Math.max(1.6, w.core * 0.62);
+      gl.uniform1f(uDot, r * 4.2 * dpr);
+      pass(r + 1.2, this.colors.casing, false, false);
+      pass(r, this.colors.core, false, false);
+    } else {
+      pass(w.glow / 2, this.colors.glow, true, false);
+      pass(w.casing / 2, this.colors.casing, false, true);
+      pass(w.core / 2, this.colors.core, false, true);
+    }
     gl.bindVertexArray(null);
     if (tilted) gl.disable(gl.STENCIL_TEST);
   }
