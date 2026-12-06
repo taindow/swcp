@@ -14,11 +14,14 @@ Raw inputs live in `data/raw/` (gitignored):
 ```sh
 uv run swcp places   # draft missing day start/end names into content/days.yaml (edit by hand)
 uv run swcp tracks   # → web/public/data/{route.geojson,days.json,profile.json,stats.json}
+uv run swcp pick     # choose one photo from each group of similar shots (opens a local page)
+uv run swcp photos   # → web/public/photos/{thumb,large}/*.webp + web/public/data/photos.json
 ```
 
 `content/` holds hand-maintained inputs:
 
 - `days.yaml`: per-day place names and optional headlines for the story
+- `photos.yaml`: hidden photos, reviewed groups, hand-placed locations and captions
 - `transfers.geojson`: bus/taxi routes that replace straight-line gaps
 
 Story links: `#day-23`, `#rest-2026-07-10`, `#finish`, or `#map=zoom/lat/lng/bearing/pitch` for an exact view.

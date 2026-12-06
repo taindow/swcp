@@ -128,21 +128,18 @@ Decision: no elevation chart. A floating card took too much map, and inside the 
 - [x] Desktop: the « button folds the story panel to a small rail (▶ and ») to free up the map; open by default.
 - [x] Check: numbers checked against stats.json (36,798 m / 8,849 m = 4.2; 875,472 s ≈ 243 h; 1,132 km / 47 ≈ 15.0 mi a day). Highest point (988 ft) is barometric, a little under the OS figure for Great Hangman (318 m).
 
-### Phase 6: Photos (once photos are in `data/photos/`)
-- Source: Google Photos album download `data/raw/photos/South West Coast Path 2026-1-001.zip`. It holds 416 JPGs and 23 MP4s, all original resolution from a Samsung S20 (SM-G981B). Read straight from the zip.
-  - Only **128 of 416 have GPS**. All have `DateTimeOriginal` and `OffsetTimeOriginal`.
-  - **Trust `OffsetTimeOriginal`**: 13 photos say `+02:00`, and that is correct (with it, they match the track to within 4–6 m).
-  - Time-matching against the watch track was tested on photos that have GPS: **median error 12 m**. 324 of 416 photos fall within 2 min of a track point. The other 92 were taken off-walk (evenings, rest days).
-  - A handful of photos have GPS that disagrees with the track by 1–16 km at that moment. That is probably a stale fix from the phone.
-- [ ] Read EXIF: GPS lat/lon, `DateTimeOriginal` and `OffsetTimeOriginal`, orientation.
-- [ ] Position priority: (1) **time-match to the track** when within 2 min of a track point; (2) photo GPS; (3) unplaced. Unplaced photos go in the day panel/gallery only, or are dropped. Log disagreements over 300 m between the two methods for review.
-- [ ] `overrides.yaml`: manually set a location, assign a day, or hide individual photos.
-- [ ] Assign each photo to a day and a distance along the route.
-- [ ] Generate WebP: thumbnail (~400 px) and large (~2048 px). Strip EXIF and keep only what we need in `photos.json` (id, lat, lon, time, day, w/h, optional caption).
-- [ ] Optional `captions.yaml` for hand-written captions or favourites.
-- [ ] Map: round photo thumbnails as markers, clustered at low zoom. They appear per day in story mode.
-- [ ] Lightbox (PhotoSwipe): swipe in trip order; each photo shows its day and a "show on map" action.
-- [ ] Check: photos appear in the right places; repo size within budget.
+### Phase 6: Photos ✅ (awaiting review)
+- Source: every `data/raw/photos/*.zip` (Google Photos album download; currently one zip, 416 JPGs + 23 MP4s from a Samsung S20). Read straight from the zips. **Videos and screenshots are skipped** (owner's choice). A second zip, if Google split the album, is picked up automatically.
+- Findings: only 128 of 416 photos have GPS; all have `DateTimeOriginal` + `OffsetTimeOriginal` (trust the offset: 13 photos are `+02:00` and correct). Time-matching to the watch track: median 12 m error on photos that do have GPS.
+- [x] `uv run swcp photos` (`src/swcp/photos.py`): EXIF time/GPS/orientation; placed by (1) the watch track when within 2 min of a track point (324), (2) phone GPS (52), else (3) unplaced (38: story strip only). Phone GPS > 300 m from the track is reported (6 photos; track wins). Day = walking day taken on, else the most recent one (evenings, rest days).
+- [x] Similar-photo groups: consecutive shots ≤ 45 s apart, or ≤ 5 min apart and alike (64-bit dHash, Hamming ≤ 20). 81 groups covering 226 photos. Timing does most of the work (same-scene dHash distances vary widely).
+- [x] `uv run swcp pick` (`src/swcp/pick.py`): local page (127.0.0.1 only) showing one group at a time; click (or number key) keeps one, ⌘/Ctrl/Shift-click + Enter keeps several, A keeps all, ←/→ to revisit. Saves to `content/photos.yaml` as you go.
+- [x] `content/photos.yaml`: `hide`, `reviewed`, `place` (id: [lon, lat]), `captions`.
+- [x] WebP: thumb 480 px (q72) and large 1920 px (q80), EXIF stripped; only photos not hidden are published, stale files removed. `photos.json`: id, day, time, w/h, lon/lat, caption.
+- [x] Map: round thumbnails as HTML markers, clustered (numbered bubbles) when zoomed out; click a bubble to zoom in, a photo to open it. Other days' photos fade while a day is selected.
+- [x] Story: a scrollable strip of each day's photos.
+- [x] Viewer (PhotoSwipe 5.4.4): swipe through all photos in trip order; caption shows day, date, time (+ caption); "show on map" flies there.
+- [ ] Owner: run `uv run swcp pick`, then `uv run swcp photos`, then commit `web/public/photos/` (published images are committed only after picking, to keep deleted duplicates out of git history).
 
 ### Phase 7: Polish
 - [ ] Loading state / intro animation; graceful fallback if WebGL or terrain fails.

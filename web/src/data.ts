@@ -49,6 +49,17 @@ export interface Profile {
   days: { day: number; km_start: number; km_end: number }[];
 }
 
+export interface PhotoRecord {
+  id: string;
+  day: number;
+  time: string; // ISO, local
+  w: number;
+  h: number;
+  lon?: number;
+  lat?: number;
+  caption?: string;
+}
+
 export interface Stats {
   start_date: string;
   end_date: string;
@@ -78,3 +89,5 @@ export const loadRoute = () => getJSON<Route>("route.geojson");
 export const loadDays = () => getJSON<DayRecord[]>("days.json");
 export const loadProfile = () => getJSON<Profile>("profile.json");
 export const loadStats = () => getJSON<Stats>("stats.json");
+/** Empty until `uv run swcp photos` has been run. */
+export const loadPhotos = () => getJSON<PhotoRecord[]>("photos.json").catch(() => [] as PhotoRecord[]);

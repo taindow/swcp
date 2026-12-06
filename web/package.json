@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "maplibre-gl": "6.19.0"
+    "maplibre-gl": "6.19.0",
+    "photoswipe": "5.4.4"
   },
   "devDependencies": {
     "@types/geojson": "7946.0.16",

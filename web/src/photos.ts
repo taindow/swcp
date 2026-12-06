@@ -1,0 +1,161 @@
+// Photos: round thumbnails on the map (grouped into numbered bubbles when zoomed out), a
+// strip per day in the story, and a full-screen viewer (PhotoSwipe) in trip order.
+
+import PhotoSwipe from "photoswipe";
+import "photoswipe/style.css";
+import { Marker, type GeoJSONSource, type Map } from "maplibre-gl";
+
+import type { PhotoRecord } from "./data";
+
+const BASE = import.meta.env.BASE_URL;
+export const thumbUrl = (p: PhotoRecord) => `${BASE}photos/thumb/${p.id}.webp`;
+const largeUrl = (p: PhotoRecord) => `${BASE}photos/large/${p.id}.webp`;
+const LARGE_PX = 1920;
+
+const when = (p: PhotoRecord) => {
+  const d = new Date(p.time);
+  const date = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
+  return `${date} · ${time}`;
+};
+
+const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+export class Photos {
+  private markers = new globalThis.Map<string, { marker: Marker; day: number }>();
+  private frame = 0;
+  private activeDay = 0;
+
+  constructor(
+    private map: Map,
+    readonly photos: PhotoRecord[],
+  ) {
+    const features = photos.flatMap((p, i) =>
+      p.lon === undefined || p.lat === undefined
+        ? []
+        : [{ type: "Feature" as const, properties: { i }, geometry: { type: "Point" as const, coordinates: [p.lon, p.lat] } }],
+    );
+    map.addSource("photos", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features },
+      cluster: true,
+      clusterRadius: 46,
+      clusterMaxZoom: 15,
+      clusterProperties: { first: ["min", ["get", "i"]] },
+    });
+    // Invisible layer so MapLibre loads the source; the visible markers are HTML.
+    map.addLayer({ id: "photos-anchor", type: "circle", source: "photos", paint: { "circle-opacity": 0, "circle-radius": 1 } });
+    const schedule = () => {
+      cancelAnimationFrame(this.frame);
+      this.frame = requestAnimationFrame(() => this.update());
+    };
+    map.on("moveend", schedule);
+    map.on("sourcedata", (e) => e.sourceId === "photos" && e.isSourceLoaded && schedule());
+    schedule();
+  }
+
+  /** Story: photos from other days fade back while a day is selected (0 = none). */
+  setActiveDay(day: number) {
+    this.activeDay = day;
+    for (const { marker, day: d } of this.markers.values()) {
+      marker.getElement().classList.toggle("is-dim", !!day && d !== day);
+    }
+  }
+
+  private update() {
+    if (!this.map.getSource("photos")) return;
+    const seen = new Set<string>();
+    for (const f of this.map.querySourceFeatures("photos")) {
+      const props = f.properties as { cluster?: boolean; cluster_id?: number; point_count?: number; first?: number; i?: number };
+      const key = props.cluster ? `c${props.cluster_id}` : `p${props.i}`;
+      if (seen.has(key)) continue; // features repeat across tiles
+      seen.add(key);
+      if (this.markers.has(key)) continue;
+      const idx = (props.cluster ? props.first : props.i)!;
+      const photo = this.photos[idx];
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "photo-marker";
+      el.innerHTML = `<img src="${thumbUrl(photo)}" alt="" loading="lazy">${props.cluster ? `<span>${props.point_count}</span>` : ""}`;
+      el.setAttribute("aria-label", props.cluster ? `${props.point_count} photos` : `Photo, ${when(photo)}`);
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (props.cluster) this.expand(props.cluster_id!, (f.geometry as GeoJSON.Point).coordinates as [number, number], idx);
+        else this.open(idx);
+      });
+      const marker = new Marker({ element: el, anchor: "center" })
+        .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
+        .addTo(this.map);
+      const day = photo.day;
+      el.classList.toggle("is-dim", !!this.activeDay && day !== this.activeDay);
+      this.markers.set(key, { marker, day });
+    }
+    for (const [key, { marker }] of this.markers) {
+      if (!seen.has(key)) {
+        marker.remove();
+        this.markers.delete(key);
+      }
+    }
+  }
+
+  private async expand(clusterId: number, at: [number, number], first: number) {
+    const src = this.map.getSource("photos") as GeoJSONSource;
+    const zoom = await src.getClusterExpansionZoom(clusterId);
+    if (zoom > 15) return this.open(first); // can't split further: just show them
+    this.map.easeTo({ center: at, zoom: Math.max(zoom, this.map.getZoom() + 1), duration: 800 });
+  }
+
+  /** Full-screen viewer at photo `index`, swiping through every photo in trip order. */
+  open(index: number) {
+    const pswp = new PhotoSwipe({
+      dataSource: this.photos.map((p) => {
+        const s = Math.min(1, LARGE_PX / Math.max(p.w, p.h));
+        return { src: largeUrl(p), msrc: thumbUrl(p), width: Math.round(p.w * s), height: Math.round(p.h * s), alt: "" };
+      }),
+      index,
+      bgOpacity: 0.94,
+      showHideAnimationType: "fade",
+      wheelToZoom: true,
+      padding: { top: 40, bottom: 76, left: 16, right: 16 },
+    });
+    pswp.on("uiRegister", () => {
+      pswp.ui!.registerElement({
+        name: "swcp-caption",
+        order: 9,
+        isButton: false,
+        appendTo: "root",
+        onInit: (el) => {
+          const set = () => {
+            const p = this.photos[pswp.currIndex];
+            el.innerHTML = `<p class="when"><b>Day ${p.day}</b> · ${when(p)}</p>${p.caption ? `<p>${esc(p.caption)}</p>` : ""}`;
+          };
+          pswp.on("change", set);
+          set();
+        },
+      });
+      pswp.ui!.registerElement({
+        name: "swcp-map",
+        order: 8,
+        isButton: true,
+        title: "Show on map",
+        html: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/></svg>`,
+        onInit: (el) => {
+          const set = () => {
+            const p = this.photos[pswp.currIndex];
+            (el as HTMLElement).style.visibility = p.lon === undefined ? "hidden" : "visible";
+          };
+          pswp.on("change", set);
+          set();
+        },
+        onClick: () => {
+          const p = this.photos[pswp.currIndex];
+          if (p.lon === undefined || p.lat === undefined) return;
+          pswp.close();
+          this.map.flyTo({ center: [p.lon, p.lat], zoom: 16, pitch: Math.max(this.map.getPitch(), 55), duration: 2200 });
+        },
+      });
+    });
+    pswp.init();
+  }
+}

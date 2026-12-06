@@ -5,7 +5,8 @@
 
 import type { LngLatBoundsLike, Map, PaddingOptions } from "maplibre-gl";
 
-import type { DayRecord, Stats } from "./data";
+import type { DayRecord, PhotoRecord, Stats } from "./data";
+import { thumbUrl } from "./photos";
 import { feet, kmToMiles, miles, mToFeet, UNIT } from "./units";
 
 export interface StoryRoute {
@@ -72,6 +73,8 @@ export class Story {
   private timeline: HTMLElement;
   private playBtn: HTMLButtonElement;
   private suppressCamera: boolean;
+  private photos: PhotoRecord[];
+  private openPhoto?: (index: number) => void;
   private programmatic = false;
   private programmaticTimer = 0;
 
@@ -82,13 +85,15 @@ export class Story {
     private stats: Stats,
     private overview: LngLatBoundsLike,
     private onActiveDay: (day: number) => void,
-    opts: { keepCamera?: boolean } = {},
+    opts: { keepCamera?: boolean; photos?: PhotoRecord[]; openPhoto?: (index: number) => void } = {},
   ) {
     this.root = document.getElementById("story")!;
     this.scroller = this.root.querySelector(".story-scroll")!;
     this.timeline = this.root.querySelector(".timeline")!;
     this.playBtn = this.root.querySelector(".play")!;
     this.suppressCamera = !!opts.keepCamera;
+    this.photos = opts.photos ?? [];
+    this.openPhoto = opts.openPhoto;
     this.build();
     this.buildTimeline();
     this.setupSheet();
@@ -199,6 +204,18 @@ export class Story {
     </figure>`;
   }
 
+  /** A row of the day's photos; tap one to open the viewer. */
+  private photoStrip(day: number) {
+    const items = this.photos.map((p, i) => [p, i] as const).filter(([p]) => p.day === day);
+    if (!items.length) return "";
+    return `<div class="strip" role="list" aria-label="Photos from this day">${items
+      .map(
+        ([p, i]) =>
+          `<button type="button" role="listitem" data-photo="${i}" style="aspect-ratio:${p.w}/${p.h}"><img src="${thumbUrl(p)}" alt="" loading="lazy"></button>`,
+      )
+      .join("")}</div>`;
+  }
+
   private dayEl(d: DayRecord) {
     const el = document.createElement("section");
     el.className = "chapter day";
@@ -216,7 +233,12 @@ export class Story {
         <div><dt>set off</dt><dd>${d.start_time}</dd></div>
       </dl>
       ${d.description ? `<div class="caption">${paragraphs(d.description)}</div>` : ""}
+      ${this.photoStrip(d.day)}
       <p class="links">${strava}</p>`;
+    el.querySelector(".strip")?.addEventListener("click", (e) => {
+      const b = (e.target as Element).closest<HTMLElement>("[data-photo]");
+      if (b) this.openPhoto?.(Number(b.dataset.photo));
+    });
     return el;
   }
 
