@@ -164,9 +164,25 @@ def _groups() -> list[dict]:
     return sorted(out, key=lambda g: (g["round"], g["id"].removeprefix("r2-")))
 
 
+ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+
+
 class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # quiet
         pass
+
+    def _trusted(self, write: bool = False) -> bool:
+        """Only this page may use the server: the Host check blocks DNS-rebinding, and for
+        writes the Origin + JSON content type stop other websites posting to it (CSRF)."""
+        if self.headers.get("Host") not in ALLOWED_HOSTS:
+            return False
+        if write:
+            origin = self.headers.get("Origin")
+            if origin is not None and origin.removeprefix("http://") not in ALLOWED_HOSTS:
+                return False
+            if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                return False
+        return True
 
     def _send(self, body: bytes, ctype: str, status: int = 200):
         self.send_response(status)
@@ -176,6 +192,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if not self._trusted():
+            return self._send(b"forbidden", "text/plain", 403)
         if self.path == "/":
             return self._send(PAGE.encode(), "text/html; charset=utf-8")
         if self.path == "/api/groups":
@@ -189,11 +207,15 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(b"not found", "text/plain", 404)
 
     def do_POST(self):
+        if not self._trusted(write=True):
+            return self._send(b"forbidden", "text/plain", 403)
         if self.path != "/api/choose":
             return self._send(b"not found", "text/plain", 404)
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         c = ph.load_choices()
         members = set(ph.all_groups(ph.load_meta(), c).get(data["group"], []))
+        if not members:
+            return self._send(b"unknown group", "text/plain", 404)
         keep = set(data["keep"]) & members
         c["hide"] = sorted((set(c["hide"]) - members) | (members - keep))
         c["reviewed"] = sorted(set(c["reviewed"]) | {data["group"]})
