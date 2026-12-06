@@ -32,7 +32,11 @@ export class Photos {
   constructor(
     private map: Map,
     readonly photos: PhotoRecord[],
-  ) {}
+  ) {
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !document.querySelector(".pswp")) this.popup?.remove();
+    });
+  }
 
   /** Story: show the selected day's photos as camera pins on the route (0 = none). */
   setActiveDay(day: number) {
@@ -126,8 +130,6 @@ export class Photos {
     el.style.setProperty("--pop-w", portrait ? "240px" : "300px");
   }
 
-
-
   /** Where the viewer box goes: the map area beside the story panel, capped to a sensible size. */
   private boxRect() {
     const W = window.innerWidth;
@@ -214,8 +216,9 @@ export class Photos {
         onClick: () => {
           const p = this.photos[pswp.currIndex];
           if (p.lon === undefined || p.lat === undefined) return;
+          const index = pswp.currIndex;
           pswp.close();
-          this.map.flyTo({ center: [p.lon, p.lat], zoom: 16, pitch: Math.max(this.map.getPitch(), 55), duration: 2200 });
+          this.focus(index); // fly there and open its popup, like the story strip
         },
       });
     });

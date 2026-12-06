@@ -146,6 +146,7 @@ def _read_all() -> list[Photo]:
                     continue  # the same photo in two zips
                 with z.open(info) as f:
                     img = Image.open(io.BytesIO(f.read()))
+                w, h = img.size  # before draft() shrinks it
                 exif = img.getexif()
                 t = _time(exif)
                 if not t:
@@ -156,7 +157,6 @@ def _read_all() -> list[Photo]:
                 thumb = img.copy()
                 thumb.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
                 thumb.convert("RGB").save(CACHE / "thumb" / f"{pid}.webp", quality=72)
-                w, h = Image.open(io.BytesIO(z.read(info))).size
                 o = exif.get(274, 1)
                 if o in (5, 6, 7, 8):
                     w, h = h, w

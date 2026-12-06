@@ -38,8 +38,9 @@ const longDate = (iso: string, weekday = true) =>
   });
 
 function duration(s: number) {
-  const h = Math.floor(s / 3600);
-  const m = Math.round((s % 3600) / 60);
+  const total = Math.round(s / 60); // round once, so 3h 59m 40s reads "4h 00m", not "3h 60m"
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
 }
 
@@ -147,7 +148,8 @@ export class Story {
       // Rest days between this walk and the next.
       const next = this.days[i + 1];
       if (!next) continue;
-      for (let t = new Date(d.date + "T12:00:00"); ; ) {
+      // UTC noon, so stepping by 24 h and reading the date back works in any viewer time zone.
+      for (let t = new Date(d.date + "T12:00:00Z"); ; ) {
         t = new Date(t.getTime() + 86_400_000);
         const iso = t.toISOString().slice(0, 10);
         if (iso >= next.date) break;
@@ -212,14 +214,14 @@ export class Story {
     </figure>`;
   }
 
-  /** A row of the day's photos; tap one to open the viewer. */
+  /** A row of the day's photos; tap one to fly to where it was taken. */
   private photoStrip(day: number) {
     const items = this.photos.map((p, i) => [p, i] as const).filter(([p]) => p.day === day);
     if (!items.length) return "";
     return `<div class="strip" role="list" aria-label="Photos from this day">${items
       .map(
         ([p, i]) =>
-          `<button type="button" role="listitem" data-photo="${i}" style="aspect-ratio:${p.w}/${p.h}"><img src="${thumbUrl(p)}" alt="" loading="lazy"></button>`,
+          `<button type="button" role="listitem" data-photo="${i}" aria-label="Photo ${new Date(p.time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" })}, show on the map" style="aspect-ratio:${p.w}/${p.h}"><img src="${thumbUrl(p)}" alt="" loading="lazy"></button>`,
       )
       .join("")}</div>`;
   }
@@ -339,6 +341,7 @@ export class Story {
     });
     window.addEventListener("keydown", (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
+      if (document.querySelector(".pswp")) return; // the photo viewer has its own keys
       const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
       if (!step) return;
       e.preventDefault();
@@ -432,7 +435,11 @@ export class Story {
 
   private padding(): PaddingOptions {
     if (MOBILE.matches) {
-      return { top: 70, right: 50, left: 30, bottom: this.root.getBoundingClientRect().height + 20 };
+      // Keep at least ~120 px of map to frame the day in (padding taller than the map makes
+      // MapLibre give up on the fit).
+      const top = 70;
+      const bottom = Math.min(this.root.getBoundingClientRect().height + 20, window.innerHeight - top - 120);
+      return { top, right: 50, left: 30, bottom: Math.max(0, bottom) };
     }
     return { top: 60, right: 70, bottom: 50, left: this.root.getBoundingClientRect().right + 40 };
   }
@@ -451,6 +458,9 @@ export class Story {
   }
 
   private frame(s: Section, animate: boolean) {
+    // Phone sheet pulled nearly to the top: too little map left to frame anything in. Lowering
+    // the sheet re-frames.
+    if (MOBILE.matches && this.root.getBoundingClientRect().top < 220) return;
     const padding = this.padding();
     let target: Parameters<Map["jumpTo"]>[0];
     if (s.kind === "day") {

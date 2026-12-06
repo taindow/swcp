@@ -17,7 +17,7 @@ from . import photos as ph
 PORT = 8765
 
 PAGE = r"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Pick photos</title>
+<html lang="en"><head><meta charset="utf-8"><title>Pick photos</title><link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --ink:#2f2b25; --muted:#776f62; --paper:#f8f4ec; --line:#e2d9c8; --accent:#d24e2a; }

@@ -81,9 +81,8 @@ export class SatelliteControl implements IControl {
 }
 
 /**
- * 3D terrain follows the camera: flat views draw the route as a crisp line over hillshade,
- * and tilting past ~10° raises the terrain. Draping a line over steep, exaggerated terrain
- * stretches it when seen from above, hence no terrain at low pitch.
+ * 3D terrain follows the camera: flat views skip it (nothing to see from straight above, and
+ * it costs GPU time), and tilting past ~10° raises the terrain.
  * The button jumps between a flat view and a tilted 3D one.
  */
 export class Terrain3DControl implements IControl {
