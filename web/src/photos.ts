@@ -12,6 +12,9 @@ const BASE = import.meta.env.BASE_URL;
 export const thumbUrl = (p: PhotoRecord) => `${BASE}photos/thumb/${p.id}.webp`;
 const largeUrl = (p: PhotoRecord) => `${BASE}photos/large/${p.id}.webp`;
 const LARGE_PX = 1920;
+/** Photo pins only appear from about a day's scale; the whole-coast view stays clean. */
+const MIN_PIN_ZOOM = 9;
+const CAMERA = `<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M9.2 4.5a1.5 1.5 0 0 0-1.3.8L7.2 6.6H5A2.5 2.5 0 0 0 2.5 9.1v8.4A2.5 2.5 0 0 0 5 20h14a2.5 2.5 0 0 0 2.5-2.5V9.1A2.5 2.5 0 0 0 19 6.6h-2.2l-.7-1.3a1.5 1.5 0 0 0-1.3-.8Zm2.8 4.4a4.3 4.3 0 1 1 0 8.6 4.3 4.3 0 0 1 0-8.6Zm0 2a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6Z"/></svg>`;
 
 const when = (p: PhotoRecord) => {
   const d = new Date(p.time);
@@ -53,6 +56,9 @@ export class Photos {
       this.frame = requestAnimationFrame(() => this.update());
     };
     map.on("moveend", schedule);
+    const toggle = () => map.getContainer().classList.toggle("hide-photo-pins", map.getZoom() < MIN_PIN_ZOOM);
+    map.on("zoom", toggle);
+    toggle();
     map.on("sourcedata", (e) => e.sourceId === "photos" && e.isSourceLoaded && schedule());
     schedule();
   }
@@ -78,8 +84,8 @@ export class Photos {
       const photo = this.photos[idx];
       const el = document.createElement("button");
       el.type = "button";
-      el.className = "photo-marker";
-      el.innerHTML = `<img src="${thumbUrl(photo)}" alt="" loading="lazy">${props.cluster ? `<span>${props.point_count}</span>` : ""}`;
+      el.className = props.cluster ? "photo-pin is-group" : "photo-pin";
+      el.innerHTML = `${CAMERA}${props.cluster ? `<span>${props.point_count}</span>` : ""}`;
       el.setAttribute("aria-label", props.cluster ? `${props.point_count} photos` : `Photo, ${when(photo)}`);
       el.addEventListener("click", (e) => {
         e.stopPropagation();
